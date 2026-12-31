@@ -19,11 +19,16 @@
 
 struct EditorTest
 {
-    static void run(const char* screenshot)
+    static void run(const char* screenshot, float font_scale)
     {
         EditorApp app;
         CHECK(app.init(true));
         ImGui::GetIO().IniFilename=nullptr;
+        if (font_scale>0)
+        {
+            ImGui::GetIO().ConfigDpiScaleFonts=false;
+            ImGui::GetStyle().FontScaleDpi=font_scale;
+        }
         auto frame=[&] {
             glfwSwapBuffers(app.window);
             glfwPollEvents();
@@ -78,6 +83,30 @@ struct EditorTest
         frame();
         if (screenshot)
         {
+            if (font_scale>0)
+            {
+                auto sample=scene.create_node<Group>(g.get());
+                sample->name="A nested group with a very long name";
+                auto child=scene.create_node<Item>(sample.get());
+                child->name="Hidden item";
+                child->visible=false;
+                edit::clear_selection(scene.root);
+                child->selected=true;
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_F2,true);
+                frame();
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_F2,false);
+                frame();
+                frame();
+                CHECK(ImGui::GetIO().WantTextInput);
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape,true);
+                frame();
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape,false);
+                frame();
+                edit::clear_selection(scene.root);
+                a->selected=true;
+                frame();
+                frame();
+            }
             int w,h;
             glfwGetFramebufferSize(app.window,&w,&h);
             std::vector<unsigned char> data(4*w*h);
@@ -95,6 +124,7 @@ struct EditorTest
             out.write(reinterpret_cast<char*>(&header),sizeof(header));
             out.write(reinterpret_cast<char*>(&info),sizeof(info));
             out.write(reinterpret_cast<char*>(data.data()),data.size());
+            if (font_scale>0) return;
         }
 #endif
         auto& io=ImGui::GetIO();
@@ -139,6 +169,21 @@ struct EditorTest
             if (ctrl) io.AddKeyEvent(ImGuiMod_Ctrl,false);
             frame();
         };
+        // The visibility hit area stays inside the second row, next to its left inset.
+        auto* tree=ImGui::FindWindowByName("###ObjectsPanel");
+        const auto origin=tree->InnerRect.Min;
+        const float row=ImGui::GetStyle().FontSizeBase * ImGui::GetStyle().FontScaleDpi + 2*ImGui::GetStyle().FramePadding.y;
+        io.AddMousePosEvent(origin.x+tree->WindowPadding.x+row*.6f,
+                            origin.y+tree->WindowPadding.y+row*1.5f+2.f);
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left,true);
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left,false);
+        frame();
+        CHECK(!edit::find(scene.root,2)->visible && edit::find(scene.root,1)->visible);
+        press(ImGuiKey_Z,true);
+        CHECK(edit::find(scene.root,2)->visible);
+
         // Pick through the viewport with no prior keyboard focus in that panel.
         edit::clear_selection(scene.root);
         ImGui::FocusWindow(ImGui::FindWindowByName("###PropertiesPanel"));
@@ -219,7 +264,7 @@ struct EditorTest
 };
 int main(int argc,char** argv) try
 {
-    EditorTest::run(argc>1 ? argv[1] : nullptr);
+    EditorTest::run(argc>1 ? argv[1] : nullptr, argc>2 ? std::stof(argv[2]) : 0.f);
     return 0;
 }
 catch (const std::exception& e) {std::cerr<<e.what()<<std::endl;return 1;}

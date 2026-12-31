@@ -15,12 +15,13 @@ namespace
 {
 template<class T>
 bool drag_axes(const char* label, glm::vec<3,T>& values, ImGuiDataType type,
-               float speed, T limit, const char* format)
+               float speed, T limit, const char* format, bool stacked)
 {
     bool changed = false;
     const T low = -limit;
     ImGui::PushID(label);
     ImGui::BeginGroup();
+    if (stacked) ImGui::TextUnformatted(label);
     ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
     for (int i=0; i<3; ++i)
     {
@@ -32,8 +33,11 @@ bool drag_axes(const char* label, glm::vec<3,T>& values, ImGuiDataType type,
         ImGui::PopID();
         ImGui::PopItemWidth();
     }
-    ImGui::SameLine();
-    ImGui::TextUnformatted(label);
+    if (!stacked)
+    {
+        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::TextUnformatted(label);
+    }
     ImGui::EndGroup();
     ImGui::PopID();
     return changed;
@@ -98,9 +102,13 @@ void PropertiesPanel::draw(Scene& scene, UndoManager* history)
         ImGui::PushID(id);
         if (nodes.size()>1) ImGui::Text("%d selected",int(nodes.size()));
         ImGui::SeparatorText(ICON_LC_SCAN " Transform");
+        const float width = ImGui::GetContentRegionAvail().x;
+        const float fields = width - ImGui::CalcTextSize("Thickness").x - ImGui::GetStyle().ItemInnerSpacing.x;
+        const bool stacked = fields < 8.f*ImGui::GetFontSize();
+        ImGui::PushItemWidth(stacked ? -1.f : fields);
         auto center = compute_selection_center(nodes);
         auto position = center;
-        if (drag_axes("Position", position, ImGuiDataType_S32, .1f, 10000000, "%d"))
+        if (drag_axes("Position", position, ImGuiDataType_S32, .1f, 10000000, "%d", stacked))
         {
             before();
             for (auto* node : nodes)
@@ -110,7 +118,7 @@ void PropertiesPanel::draw(Scene& scene, UndoManager* history)
         {
             auto& node=*nodes[0];
             rotation_degrees=edit::degrees_near(node.rotation,rotation_degrees);
-            if (drag_axes("Rotation", rotation_degrees, ImGuiDataType_Float, .5f, 36000.f, "%.1f"))
+            if (drag_axes("Rotation", rotation_degrees, ImGuiDataType_Float, .5f, 36000.f, "%.1f", stacked))
             {
                 before();
                 node.rotation=edit::from_degrees(rotation_degrees);
@@ -119,7 +127,8 @@ void PropertiesPanel::draw(Scene& scene, UndoManager* history)
             {
                 auto& item=static_cast<Item&>(node);
                 int thickness=item.thickness;
-                if (ImGui::DragInt("Thickness",&thickness,.1f,0,10000000,"%d",ImGuiSliderFlags_AlwaysClamp))
+                if (stacked) ImGui::TextUnformatted("Thickness");
+                if (ImGui::DragInt(stacked ? "##Thickness" : "Thickness",&thickness,.1f,0,10000000,"%d",ImGuiSliderFlags_AlwaysClamp))
                 {
                     before();
                     item.thickness=thickness;
@@ -136,6 +145,7 @@ void PropertiesPanel::draw(Scene& scene, UndoManager* history)
             }
             else ImGui::TextDisabled("Group: %d children",int(static_cast<Group&>(node).children.size()));
         }
+        ImGui::PopItemWidth();
         ImGui::PopID();
     }
     ImGui::End();

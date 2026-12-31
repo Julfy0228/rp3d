@@ -103,9 +103,11 @@ bool EditorApp::init_imgui()
     style.FrameRounding = 4;
     style.PopupRounding = 6;
     style.TabRounding = 4;
-    style.FramePadding = {6,4};
-    style.ItemSpacing = {7,6};
-    style.WindowPadding = {12,10};
+    style.FramePadding = {6,3};
+    style.ItemSpacing = {6,4};
+    style.ItemInnerSpacing = {5,4};
+    style.SeparatorTextPadding = {10,2};
+    style.WindowPadding = {8,8};
     style.WindowMenuButtonPosition = ImGuiDir_None;
     auto c = style.Colors;
     c[ImGuiCol_WindowBg] = {.117f,.124f,.145f,1};
@@ -277,7 +279,7 @@ void EditorApp::draw_title()
 
     auto* vp=ImGui::GetMainViewport();
     const float dpi=std::max(.75f,vp->DpiScale);
-    float h=std::round(36.f*dpi);
+    float h=std::round(33.f*dpi);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6*dpi, std::round((h-16*dpi)*.5f)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,0);
     if (ImGui::BeginMainMenuBar())
@@ -290,12 +292,12 @@ void EditorApp::draw_title()
         caption.height=int(h);
         caption.button_width=int(std::round(46*dpi));
         // Small extruded cube mark, matching the geometry editor.
-        const float x=origin.x+21*dpi, r=9*dpi;
+        const float x=origin.x+18*dpi, r=9*dpi;
         ImVec2 top{x,y-r}, l{x-r,y-.5f*r}, c{x,y}, right{x+r,y-.5f*r}, bottom{x,y+r};
         draw->AddQuadFilled(top,right,c,l,IM_COL32(162,202,255,255));
         draw->AddQuadFilled(l,c,bottom,{x-r,y+.5f*r},IM_COL32(82,146,255,255));
         draw->AddQuadFilled(c,right,{x+r,y+.5f*r},bottom,IM_COL32(48,96,206,255));
-        ImGui::SetCursorPosX(41*dpi);
+        ImGui::SetCursorPosX(37*dpi);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(7*dpi,4*dpi));
         if (width<720*dpi)
         {

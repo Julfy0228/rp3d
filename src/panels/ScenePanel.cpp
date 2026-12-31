@@ -283,9 +283,10 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager, bool suppress_dra
         const ImVec2 image_min = ImGui::GetItemRectMin();
         const bool is_hovered = ImGui::IsItemHovered();
 
-        const float toolbar_padding = 6.0f;
-        const float button_size = 30.0f;
-        const float button_spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float toolbar_padding = std::round(ImGui::GetFontSize() * .23f);
+        const float button_size = ImGui::GetFrameHeight()+2.f;
+        const float button_spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+        ImGui::PushStyleVarX(ImGuiStyleVar_ItemSpacing,button_spacing);
         const int button_count = 3;
         const float toolbar_width  = button_count * button_size + (button_count - 1) * button_spacing + toolbar_padding * 2.0f;
         const float toolbar_height = button_size + toolbar_padding * 2.0f;
@@ -318,6 +319,7 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager, bool suppress_dra
         ImGui::PopStyleColor();
 
         ImGui::EndGroup();
+        ImGui::PopStyleVar();
 
         const bool mouse_over_toolbar = ImGui::IsMouseHoveringRect(toolbar_min, toolbar_max);
 

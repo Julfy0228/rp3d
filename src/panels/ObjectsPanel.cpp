@@ -410,9 +410,11 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
         storage->SetBool(open_state_id, true);
     }
 
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f);
-    ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, 4.0f));
-    if (ImGui::BeginDragDropTarget())
+    // A hit zone across the boundary, without adding a separate layout row.
+    const auto top = ImGui::GetCursorScreenPos();
+    const float half = std::round(ImGui::GetFontSize() * .2f);
+    const ImRect insertion({top.x, top.y-half}, {top.x+ImGui::GetContentRegionAvail().x, top.y+half});
+    if (ImGui::BeginDragDropTargetCustom(insertion, ImGui::GetID("##before")))
     {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("SCENE_NODE"))
         {
@@ -421,7 +423,6 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
         }
         ImGui::EndDragDropTarget();
     }
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f);
 
     Widgets::SceneTreeNodeFlags flags;
     flags.is_group = is_group;
@@ -432,27 +433,12 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
     const char* icon = is_group ? (is_open ? ICON_LC_FOLDER_OPEN : ICON_LC_FOLDER) : ICON_LC_FILE;
 
     std::string name = node->name;
-    auto res = Widgets::SceneTreeNode("##tree_node", flags, is_open, icon, name);
+    int count = is_group ? int(static_cast<Group*>(node)->children.size()) : -1;
+    auto res = Widgets::SceneTreeNode("##tree_node", flags, count, icon, name);
     if (name != node->name)
     {
         if (undo_manager) undo_manager->begin_edit(scene);
         node->name = std::move(name);
-    }
-
-    if (is_group)
-    {
-        const Group* group = static_cast<const Group*>(node);
-        const std::string child_count_text = std::to_string(group->children.size());
-        const ImVec2 text_size = ImGui::CalcTextSize(child_count_text.c_str());
-        const ImVec2 item_min = ImGui::GetItemRectMin();
-        const ImVec2 item_max = ImGui::GetItemRectMax();
-        const float text_x = item_max.x - text_size.x - 8.0f;
-        const float text_y = item_min.y + (item_max.y - item_min.y - text_size.y) * 0.5f;
-
-        ImGui::GetWindowDrawList()->AddText(
-            ImVec2(text_x, text_y),
-            ImGui::GetColorU32(ImGuiCol_TextDisabled),
-            child_count_text.c_str());
     }
 
     if (res.visibility_toggled)
@@ -556,14 +542,16 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 
     if (is_group && is_open)
     {
-        ImGui::Indent(16.0f);
+        const float indent = std::clamp(ImGui::GetContentRegionAvail().x-5.f*ImGui::GetFontSize(),
+                                        0.f, std::round(.85f*ImGui::GetFontSize()));
+        if (indent > 0) ImGui::Indent(indent);
         auto* group = static_cast<Group*>(node);
         auto children_copy = group->children;
         for (size_t i = 0; i < children_copy.size(); ++i)
         {
             draw_node(scene, children_copy[i].get(), group, i);
         }
-        ImGui::Unindent(16.0f);
+        if (indent > 0) ImGui::Unindent(indent);
     }
 
     ImGui::PopID();
@@ -572,7 +560,11 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 void ObjectsPanel::draw(Scene& scene, UndoManager* undo_manager_instance)
 {
     undo_manager = undo_manager_instance;
-    ImGui::Begin(ICON_LC_BOXES " Objects###ObjectsPanel");
+    if (!ImGui::Begin(ICON_LC_BOXES " Objects###ObjectsPanel"))
+    {
+        ImGui::End();
+        return;
+    }
     if (scene.root.children.empty())
     {
         if (ImGui::Button(ICON_LC_FILE_PLUS " Add cube",ImVec2(-1,0)))
@@ -584,14 +576,14 @@ void ObjectsPanel::draw(Scene& scene, UndoManager* undo_manager_instance)
         }
     }
 
-
+    ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 2.f);
     auto root_children = scene.root.children;
     for (size_t i = 0; i < root_children.size(); ++i)
     {
         draw_node(scene, root_children[i].get(), &scene.root, i);
     }
 
-    ImGui::Spacing();
+    ImGui::PopStyleVar();
     const float drop_gap_height = 8.0f;
     ImVec2 empty_area_size = ImGui::GetContentRegionAvail();
     empty_area_size.x = std::max(empty_area_size.x, 1.0f);

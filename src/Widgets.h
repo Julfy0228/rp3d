@@ -42,7 +42,7 @@ namespace Widgets
     SceneTreeNodeOutput SceneTreeNode(
         const char* str_id,
         SceneTreeNodeFlags flags,
-        bool is_open,
+        int child_count,
         const char* icon,
         std::string& name
     );

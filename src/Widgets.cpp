@@ -28,9 +28,14 @@ namespace Widgets
 
         auto extent = edit::contour_size(points);
         if (v.original.empty()) v.target = extent;
-        ImGui::SetNextItemWidth(std::max(64.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(" Size").x - 6.f));
+        const float inner = ImGui::GetStyle().ItemInnerSpacing.x;
+        const float panel_width = ImGui::GetContentRegionAvail().x;
+        const float controls = panel_width - ImGui::CalcTextSize("Size").x - inner;
+        const bool stacked = controls < 5.f*ImGui::GetFontSize();
+        if (stacked) ImGui::TextUnformatted("Size");
+        ImGui::SetNextItemWidth(stacked ? -1.f : controls);
         ImGui::BeginDisabled(points.size() < 2);
-        if (ImGui::DragInt2("Size", &v.target.x, .15f, 1, 10000000, "%d", ImGuiSliderFlags_AlwaysClamp))
+        if (ImGui::DragInt2(stacked ? "##Size" : "Size", &v.target.x, .15f, 1, 10000000, "%d", ImGuiSliderFlags_AlwaysClamp))
         {
             if (v.original.empty()) v.original = points;
             auto next = v.original;
@@ -44,6 +49,7 @@ namespace Widgets
         }
         if (!ImGui::IsItemActive()) v.original.clear();
         ImGui::EndDisabled();
+        const float right_edge = ImGui::GetCursorScreenPos().x + panel_width;
         if (ImGui::Button("Fit")) v.zoom = 0;
         ImGui::SameLine();
         if (ImGui::Button("Clear") && !points.empty())
@@ -53,9 +59,14 @@ namespace Widgets
             v.end_gesture();
             v.zoom = 0;
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled("%d pts", int(points.size()));
-        if (ImGui::GetWindowWidth() > 230)
+        const auto count = std::to_string(points.size()) + " pts";
+        auto fits = [right_edge](const char* label) {
+            return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(label).x
+                   <= right_edge;
+        };
+        if (fits(count.c_str())) ImGui::SameLine();
+        ImGui::TextDisabled("%s", count.c_str());
+        if (fits("(?)"))
         {
             ImGui::SameLine();
             ImGui::TextDisabled("(?)");
@@ -63,7 +74,7 @@ namespace Widgets
                 ImGui::SetTooltip("LMB: draw / drag    RMB: remove\nCtrl+LMB: insert on edge\nWheel: zoom    MMB: pan");
         }
 
-        const float width = std::max(48.f, ImGui::GetContentRegionAvail().x);
+        const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
         float available = ImGui::GetContentRegionAvail().y - 2*ImGui::GetFrameHeightWithSpacing() - 10;
         ImVec2 size(width, std::clamp(std::min(width,available), 155.f, 410.f));
         ImVec2 start = ImGui::GetCursorScreenPos();
@@ -85,7 +96,7 @@ namespace Widgets
             auto [lo,hi] = bounds();
             v.center = (lo+hi)*.5f;
             glm::vec2 span = glm::max(hi-lo,glm::vec2(2));
-            v.zoom = std::min({(width-30)/span.x, (size.y-30)/span.y, 72.f});
+            v.zoom = std::min({std::max(1.f,width-30.f)/span.x, (size.y-30)/span.y, 72.f});
         }
         auto screen = [&](glm::vec2 pt) {
             glm::vec2 pos = middle + (pt-v.center)*v.zoom;
@@ -225,133 +236,81 @@ namespace Widgets
         v.previous=points;
     }
 
-    SceneTreeNodeOutput SceneTreeNode(
-        const char* str_id,
-        SceneTreeNodeFlags flags,
-        bool is_open,
-        const char* icon,
-        std::string& name)
+    SceneTreeNodeOutput SceneTreeNode(const char* str_id, SceneTreeNodeFlags flags,
+                                      int child_count, const char* icon, std::string& name)
     {
         SceneTreeNodeOutput out;
+        auto* window = ImGui::GetCurrentWindow();
+        if (window->SkipItems) return out;
 
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        if (window->SkipItems)
-            return out;
+        const auto& style = ImGui::GetStyle();
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+        const float height = ImGui::GetFrameHeight();
+        const float pad = std::round(ImGui::GetFontSize() * .35f);
+        const float gap = style.ItemInnerSpacing.x;
+        const float y = pos.y + style.FramePadding.y;
+        const ImRect row(pos, {pos.x + width, pos.y + height});
+        const char* eye = flags.visible ? ICON_LC_EYE : ICON_LC_EYE_OFF;
+        const float eye_end = pos.x + pad*2 + ImGui::CalcTextSize(eye).x;
+        const float name_x = eye_end + ImGui::CalcTextSize(icon).x + gap;
+        const auto count = flags.is_group && !flags.is_renaming ? std::to_string(child_count) : std::string{};
+        const float count_x = row.Max.x - pad - ImGui::CalcTextSize(count.c_str()).x;
+        const bool show_count = !count.empty() && count_x > name_x + 2*height;
+        const float name_end = show_count ? count_x - pad : row.Max.x - pad;
 
-        ImGuiContext& g = *GImGui;
-        const ImGuiStyle& style = g.Style;
-        const ImGuiID id = window->GetID(str_id);
-
-        const float row_height = ImGui::GetFrameHeight();
-        const float eye_width = ImGui::GetFontSize()+2;
-        const float icon_width = ImGui::GetFontSize()+6;
-        const float EYE_SPACING = 6.0f;
-
-        const ImVec2 pos = window->DC.CursorPos;
-        const float avail_width = ImGui::GetContentRegionAvail().x;
-        const ImVec2 size(avail_width, row_height);
-
-        const ImRect total_bb(pos, ImVec2(pos.x + size.x, pos.y + row_height));
-        ImGui::ItemSize(total_bb, style.FramePadding.y);
-        if (!ImGui::ItemAdd(total_bb, id))
-            return out;
-
-        const float icon_start_x = pos.x + eye_width + EYE_SPACING;
-        const float text_start_x = icon_start_x + (icon && icon[0] != '\0' ? icon_width : 0.0f);
-
-        const ImRect eye_bb(pos, ImVec2(pos.x + eye_width, pos.y + row_height));
-        const ImRect icon_bb(ImVec2(icon_start_x, pos.y), ImVec2(icon_start_x + icon_width, pos.y + row_height));
-        const ImRect text_bb(ImVec2(text_start_x, pos.y), ImVec2(pos.x + size.x, pos.y + row_height));
-
-        const ImRect full_row_bb(pos, ImVec2(pos.x + size.x, pos.y + row_height));
-        bool is_hovered = ImGui::IsMouseHoveringRect(full_row_bb.Min, full_row_bb.Max);
-
-        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(eye_bb.Min, eye_bb.Max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            out.visibility_toggled = true;
-
-        if (flags.is_group && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(icon_bb.Min, icon_bb.Max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            out.open_toggled = true;
-
-        ImDrawList* draw_list = window->DrawList;
-
-        if (flags.is_selected)
-            draw_list->AddRectFilled(full_row_bb.Min, full_row_bb.Max, ImGui::GetColorU32(ImGuiCol_Header));
-        else if (is_hovered)
-            draw_list->AddRectFilled(full_row_bb.Min, full_row_bb.Max, ImGui::GetColorU32(ImGuiCol_HeaderHovered));
-
-        ImU32 eye_col = flags.visible ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(ImGuiCol_TextDisabled);
-        const char* eye_icon = flags.visible ? ICON_LC_EYE : ICON_LC_EYE_OFF;
-        ImVec2 eye_pos(eye_bb.Min.x + (eye_width - ImGui::CalcTextSize(eye_icon).x) * 0.5f, eye_bb.Min.y + (row_height - ImGui::GetFontSize()) * 0.5f);
-        draw_list->AddText(eye_pos, eye_col, eye_icon);
-
-        if (icon && icon[0] != '\0')
+        if (!flags.is_renaming)
         {
-            ImVec2 icon_pos(icon_start_x + (icon_width - ImGui::CalcTextSize(icon).x) * 0.5f, pos.y + (row_height - ImGui::GetFontSize()) * 0.5f);
-            draw_list->AddText(icon_pos, ImGui::GetColorU32(ImGuiCol_Text), icon);
-        }
-
-        if (flags.is_renaming)
-        {
-            const float border = ImGui::GetStyle().FrameBorderSize;
-            const float padding_y = ImMax(0.0f, (row_height - ImGui::GetFontSize() - 2.0f * border) * 0.5f);
-            const ImVec2 custom_padding(2.0f, padding_y);
-
-            float input_w = std::max(1.f,full_row_bb.Max.x - text_start_x - 4.0f);
-
-            float cursor_x = text_start_x - custom_padding.x - border;
-            float cursor_y = pos.y - border;
-
-            ImGui::SetCursorScreenPos(ImVec2(cursor_x, cursor_y));
-            ImGui::SetNextItemWidth(input_w);
-
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, custom_padding);
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, border);
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
-
-            ImGui::PushID("rename_field");
-
-            ImGuiID focus_id = ImGui::GetID("rename_focus");
-            bool* p_focused = ImGui::GetStateStorage()->GetBoolRef(focus_id, false);
-            if (!*p_focused)
-            {
-                ImGui::SetKeyboardFocusHere(0);
-                *p_focused = true;
-            }
-
-            if (ImGui::InputText("##NameInput", &name, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue))
-                out.rename_submitted = true;
-            if (ImGui::IsItemDeactivated())
-                out.rename_submitted = true;
-
-            ImGui::PopID();
-            ImGui::PopStyleColor();
-            ImGui::PopStyleVar(2);
-        }
-        else
-        {
-            ImGui::PushID("rename_field");
-            ImGui::GetStateStorage()->SetBool(ImGui::GetID("rename_focus"), false);
-            ImGui::PopID();
-
-            ImGui::SetCursorScreenPos(full_row_bb.Min);
-            ImGui::InvisibleButton(str_id, full_row_bb.GetSize());
-
+            ImGui::InvisibleButton(str_id, row.GetSize());
+            if (!ImGui::IsItemVisible()) return out;
             if (ImGui::IsItemHovered())
             {
-                if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-                    out.right_clicked = true;
-
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && ImGui::IsMouseHoveringRect(text_bb.Min, text_bb.Max))
-                    out.name_double_clicked = true;
+                const float x = ImGui::GetMousePos().x;
+                const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+                out.visibility_toggled = click && x < eye_end;
+                out.open_toggled = flags.is_group && click && x >= eye_end && x < name_x;
+                out.clicked = click && x >= eye_end;
+                out.right_clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+                out.name_double_clicked = x >= name_x && x < name_end && ImGui::IsMouseDoubleClicked(0);
             }
-
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsMouseHoveringRect(eye_bb.Min, eye_bb.Max))
-                out.clicked = true;
-
-            ImVec2 text_pos(text_start_x, pos.y + (row_height - ImGui::GetFontSize()) * 0.5f);
-            draw_list->AddText(text_pos, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
         }
 
+        auto* draw = window->DrawList;
+        if (flags.is_selected || (!flags.is_renaming && ImGui::IsItemHovered()))
+            draw->AddRectFilled(row.Min, row.Max, ImGui::GetColorU32(
+                flags.is_selected ? ImGuiCol_Header : ImGuiCol_HeaderHovered), style.FrameRounding);
+
+        const auto text = ImGui::GetColorU32(ImGuiCol_Text);
+        const auto dim = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+        draw->PushClipRect(row.Min, row.Max, true);
+        draw->AddText({pos.x + pad, y}, flags.visible ? text : dim, eye);
+        draw->AddText({eye_end, y}, text, icon);
+        if (show_count) draw->AddText({count_x, y}, dim, count.c_str());
+        if (!flags.is_renaming && name_end > name_x)
+            ImGui::RenderTextEllipsis(draw, {name_x,y}, {name_end,row.Max.y}, name_end,
+                                      name.data(), name.data()+name.size(), nullptr);
+        draw->PopClipRect();
+
+        const ImGuiID focus_id = ImGui::GetID("##rename_focus");
+        auto* storage = ImGui::GetStateStorage();
+        if (flags.is_renaming)
+        {
+            const float start = std::max(pos.x, std::min(name_x - gap, row.Max.x - 2*height));
+            ImGui::SetCursorScreenPos({start, pos.y});
+            ImGui::SetNextItemWidth(std::max(1.f, row.Max.x - start));
+            ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, gap);
+            if (!storage->GetBool(focus_id))
+            {
+                ImGui::SetKeyboardFocusHere();
+                storage->SetBool(focus_id, true);
+            }
+            out.rename_submitted = ImGui::InputText("##NameInput", &name,
+                ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
+            out.rename_submitted |= ImGui::IsItemDeactivated();
+            if (out.rename_submitted) storage->SetBool(focus_id, false);
+            ImGui::PopStyleVar();
+        }
+        else storage->SetBool(focus_id, false);
         return out;
     }
 }
