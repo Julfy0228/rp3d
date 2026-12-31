@@ -21,7 +21,7 @@
 ## Быстрый старт <a name="quick-start"></a>
 
 1. В Windows запусти `rp3d.exe`. Оба шрифта и все шейдеры уже встроены.
-2. Через **File → Open** открой [`examples/Bracket.rp3d`](examples/Bracket.rp3d) или нажми **Add cube** в пустой сцене.
+2. Через **File → Open** открой [сундук](examples/Treasure.rp3d) или [простую Г-образную деталь](examples/Bracket.rp3d). Чтобы начать с нуля, нажми **Add cube** в пустой сцене.
 3. Выбери деталь в **Objects** или **Scene**. В **Properties → Contour** перетащи точку, а в поле **Thickness** измени толщину детали.
 
 Расположение панелей редактор автоматически сохраняет в `imgui.ini`.
