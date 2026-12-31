@@ -193,18 +193,4 @@ std::filesystem::path choose_file(GLFWwindow* window, bool saving,
 #endif
     return {};
 }
-
-std::filesystem::path executable_dir(const char* argv0)
-{
-#ifdef _WIN32
-    std::vector<wchar_t> path(32768);
-    if (GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())))
-        return std::filesystem::path(path.data()).parent_path();
-#elif defined(__linux__)
-    std::error_code ec;
-    auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-    if (!ec) return exe.parent_path();
-#endif
-    return std::filesystem::absolute(argv0).parent_path();
-}
 }

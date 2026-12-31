@@ -9,10 +9,10 @@
 bool Renderer::init()
 {
     glEnable(GL_DEPTH_TEST);
-    bool ok = render::load_shader_program("assets/shaders/scene.vert", "assets/shaders/scene.frag", shader_program);
-    ok &= render::load_shader_program("assets/shaders/grid.vert",  "assets/shaders/grid.frag",  grid_shader_program);
-    ok &= render::load_shader_program("assets/shaders/selection_mask.vert", "assets/shaders/selection_mask.frag", selection_mask_shader);
-    ok &= render::load_shader_program("assets/shaders/fullscreen.vert", "assets/shaders/outline_composite.frag", outline_composite_shader);
+    bool ok = render::load_shader_program(assets::scene_vert, assets::scene_frag, shader_program);
+    ok &= render::load_shader_program(assets::grid_vert,  assets::grid_frag,  grid_shader_program);
+    ok &= render::load_shader_program(assets::selection_mask_vert, assets::selection_mask_frag, selection_mask_shader);
+    ok &= render::load_shader_program(assets::fullscreen_vert, assets::outline_composite_frag, outline_composite_shader);
     glGenVertexArrays(1, &fullscreen_vao);
     return ok;
 }

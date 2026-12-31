@@ -109,30 +109,42 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
     install(TARGETS rp3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(DIRECTORY assets examples DESTINATION ${CMAKE_INSTALL_DATADIR}/rp3d)
+    install(DIRECTORY examples DESTINATION ${CMAKE_INSTALL_DATADIR}/rp3d)
     install(FILES LICENSE THIRD_PARTY.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/rp3d)
     install(FILES packaging/rp3d.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES packaging/rp3d.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-    file(RELATIVE_PATH RP3D_DATA_DIR "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/rp3d")
-    target_compile_definitions(rp3d PRIVATE RP3D_DATA_DIR="${RP3D_DATA_DIR}")
 endif()
 if(MSVC)
     target_link_options(rp3d PRIVATE "$<$<CONFIG:Release>:/SUBSYSTEM:WINDOWS>" "$<$<CONFIG:Release>:/ENTRY:mainCRTStartup>")
 endif()
 
-add_custom_target(rp3d_assets ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-    "$<TARGET_FILE_DIR:rp3d>/assets"
-    VERBATIM)
-add_dependencies(rp3d rp3d_assets)
+# Generate one translation unit per input, so editing GLSL never rebuilds the fonts.
+function(rp3d_embed name path)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/assets/${path}")
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/embedded/${name}.cpp")
+    set(script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Embed.cmake")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DNAME=${name}" -P "${script}"
+        DEPENDS "${input}" "${script}"
+        VERBATIM)
+    target_sources(rp3d_editor PRIVATE "${output}")
+endfunction()
+
+rp3d_embed(jetbrains_mono fonts/JetBrainsMono-Regular.ttf)
+rp3d_embed(lucide fonts/lucide.ttf)
+foreach(shader IN ITEMS scene.vert scene.frag grid.vert grid.frag selection_mask.vert
+                        selection_mask.frag fullscreen.vert outline_composite.frag)
+    string(MAKE_C_IDENTIFIER "${shader}" symbol)
+    rp3d_embed("${symbol}" "shaders/${shader}")
+endforeach()
 
 if(BUILD_TESTING AND RP3D_GL_TESTS)
     add_executable(renderer_tests tests/RendererTests.cpp)
     add_executable(editor_tests tests/EditorTests.cpp)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-cwd")
     foreach(test_name IN ITEMS renderer editor)
         target_link_libraries(${test_name}_tests PRIVATE rp3d_editor)
         add_test(NAME ${test_name} COMMAND ${test_name}_tests)
-        set_tests_properties(${test_name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(${test_name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-cwd")
     endforeach()
 endif()

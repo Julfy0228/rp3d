@@ -1,4 +1,5 @@
 #include "EditorApp.h"
+#include "Assets.h"
 #include "panels/PropertiesPanel.h"
 #include "panels/ObjectsPanel.h"
 #include "panels/ScenePanel.h"
@@ -79,18 +80,23 @@ bool EditorApp::init_imgui()
     io.ConfigDpiScaleFonts = true;
     io.ConfigDpiScaleViewports = true;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
+    auto add_font = [&](const assets::Asset& font, float size, ImFontConfig& config, const ImWchar* glyphs) {
+        // ImGui takes a mutable pointer even for borrowed, read-only font data.
+        config.FontDataOwnedByAtlas = false;
+        return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(font.data), font.size,
+                                              size, &config, glyphs);
+    };
     ImFontConfig font_config;
     font_config.OversampleH = 2;
     font_config.OversampleV = 2;
-    if (!io.Fonts->AddFontFromFileTTF("assets/fonts/JetBrainsMono-Regular.ttf",16.f,
-            &font_config, io.Fonts->GetGlyphRangesCyrillic())) return false;
+    if (!add_font(assets::jetbrains_mono, 16.f, font_config, io.Fonts->GetGlyphRangesCyrillic())) return false;
     ImFontConfig icons;
     icons.MergeMode = true;
     icons.PixelSnapH = true;
     icons.GlyphMinAdvanceX = 17.f;
     icons.GlyphOffset.y = 2.f;
     static const ImWchar range[] = {ICON_MIN_LC,ICON_MAX_16_LC,0};
-    if (!io.Fonts->AddFontFromFileTTF("assets/fonts/lucide.ttf",15.f,&icons,range)) return false;
+    if (!add_font(assets::lucide, 15.f, icons, range)) return false;
 
     ImGui::StyleColorsDark();
     auto& style = ImGui::GetStyle();

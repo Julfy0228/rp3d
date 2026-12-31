@@ -21,5 +21,4 @@ namespace native
     Button hover(GLFWwindow* window, const Caption& bar);
     std::filesystem::path choose_file(GLFWwindow* window, bool saving,
                                       const std::filesystem::path& current, std::string& error);
-    std::filesystem::path executable_dir(const char* argv0);
 }

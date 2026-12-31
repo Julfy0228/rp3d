@@ -1,28 +1,15 @@
 #include "Shaders.h"
 
-#include <fstream>
 #include <iostream>
-#include <sstream>
 #include <string>
 
 namespace
 {
-    std::string read_text_file(const char* path)
-    {
-        std::ifstream file(path, std::ios::in | std::ios::binary);
-        if (!file)
-            return {};
-
-        std::ostringstream stream;
-        stream << file.rdbuf();
-        return stream.str();
-    }
-
-    GLuint compile_shader(GLenum shader_type, const std::string& source, const char* path)
+    GLuint compile_shader(GLenum shader_type, const assets::Asset& source)
     {
         GLuint shader = glCreateShader(shader_type);
-        const char* source_ptr = source.c_str();
-        glShaderSource(shader, 1, &source_ptr, nullptr);
+        const auto* text = reinterpret_cast<const GLchar*>(source.data);
+        glShaderSource(shader, 1, &text, &source.size);
         glCompileShader(shader);
 
         GLint success = GL_FALSE;
@@ -34,24 +21,16 @@ namespace
         glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_length);
         std::string log(static_cast<size_t>(log_length), '\0');
         glGetShaderInfoLog(shader, log_length, nullptr, log.data());
-        std::cerr << "Shader compilation failed (" << path << "): " << log << std::endl;
+        std::cerr << "Shader compilation failed (" << source.name << "): " << log << std::endl;
         glDeleteShader(shader);
         return 0;
     }
 }
 
-bool render::load_shader_program(const char* vertex_path, const char* fragment_path, GLuint& out_program)
+bool render::load_shader_program(const assets::Asset& vertex, const assets::Asset& fragment, GLuint& out_program)
 {
-    std::string vertex_source = read_text_file(vertex_path);
-    std::string fragment_source = read_text_file(fragment_path);
-    if (vertex_source.empty() || fragment_source.empty())
-    {
-        std::cerr << "Failed to read shader sources: " << vertex_path << " / " << fragment_path << std::endl;
-        return false;
-    }
-
-    GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, vertex_source, vertex_path);
-    GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment_source, fragment_path);
+    GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, vertex);
+    GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment);
     if (vertex_shader == 0 || fragment_shader == 0)
     {
         if (vertex_shader != 0)
@@ -78,7 +57,7 @@ bool render::load_shader_program(const char* vertex_path, const char* fragment_p
     glGetProgramiv(out_program, GL_INFO_LOG_LENGTH, &log_length);
     std::string log(static_cast<size_t>(log_length), '\0');
     glGetProgramInfoLog(out_program, log_length, nullptr, log.data());
-    std::cerr << "Program link failed (" << vertex_path << " + " << fragment_path << "): " << log << std::endl;
+    std::cerr << "Program link failed (" << vertex.name << " + " << fragment.name << "): " << log << std::endl;
     glDeleteProgram(out_program);
     out_program = 0;
     return false;
