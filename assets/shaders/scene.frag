@@ -46,9 +46,10 @@ void main()
 
     vec3 V = normalize(uCameraPos - vWorldPos);
     vec3 L = normalize(uLightDirection);
-    vec3 H = normalize(V + L);
+    vec3 H = (V + L) / max(length(V + L), 0.00001);
 
-    vec3 albedo = uColor.rgb;
+    // ColorEdit supplies display-space colors. Shade in linear space.
+    vec3 albedo = pow(uColor.rgb, vec3(2.2));
 
     vec3 F0 = mix(vec3(MAT_SPECULAR), albedo, MAT_METALLIC);
 
@@ -70,7 +71,7 @@ void main()
 
     vec3 ambient = uAmbientColor * albedo;
 
-    vec3 color = ambient + Lo;
+    vec3 color = 2.0 * (ambient + Lo);
 
     color = color / (color + vec3(1.0));
     color = pow(color, vec3(1.0 / 2.2));

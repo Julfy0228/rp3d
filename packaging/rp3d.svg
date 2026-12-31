@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 512 512">
+  <title>RP3D cube</title>
+  <path fill="#5292FF" d="M256 16 496 136V376L256 496 16 376V136Z"/>
+  <path fill="#3060CE" d="M256 256 496 136V376L256 496Z"/>
+  <path fill="#A2CAFF" d="M256 16 496 136 256 256 16 136Z"/>
+</svg>

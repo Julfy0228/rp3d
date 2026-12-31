@@ -9,6 +9,8 @@
 #include <glm/glm.hpp>
 #include <glm/ext.hpp>
 
+inline constexpr std::size_t kMaxContourPoints = 2048;
+
 struct SceneNode
 {
     int id = 0;
@@ -18,7 +20,7 @@ struct SceneNode
     bool selected = false;
 
     glm::i32vec3 position = glm::i32vec3(0);
-    glm::i32vec3 rotation = glm::i32vec3(0);
+    glm::quat rotation{1.f, 0.f, 0.f, 0.f};
 
     virtual ~SceneNode() = default;
 
@@ -75,7 +77,7 @@ struct Camera
 {
     float yaw = 0.7f;
     float pitch = 0.45f;
-    float distance = 96.0f;
+    float distance = 32.0f;
     float fov = 70.0f;
     glm::vec3 target = glm::vec3(0.0f, 0.0f, 0.0f);
 
@@ -116,13 +118,13 @@ struct Scene
     {
         auto node = std::make_shared<T>(std::forward<Args>(args)...);
         node->id = next_id++;
-        
+
         if (parent) {
             parent->add_child(node);
         } else {
             root.add_child(node);
         }
-        
+
         return node;
     }
 };

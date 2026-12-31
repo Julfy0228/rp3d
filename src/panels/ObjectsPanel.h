@@ -12,6 +12,8 @@ public:
     ObjectsPanel() = default;
     ~ObjectsPanel() = default;
 
+    void reset() { rename_node_id = pending_single_select_node_id = -1; drag_reorder_committed = false; }
+    void handle_shortcuts(Scene& scene, UndoManager* history);
     void draw(Scene& scene, UndoManager* undo_manager);
 
 private:
@@ -21,7 +23,7 @@ private:
         std::string name;
         bool visible = true;
         glm::i32vec3 position = glm::i32vec3(0);
-        glm::i32vec3 rotation = glm::i32vec3(0);
+        glm::quat rotation{1.f, 0.f, 0.f, 0.f};
         std::vector<glm::i32vec2> vertices;
         int thickness = 8;
         glm::u8vec4 color = glm::u8vec4(255);
@@ -41,9 +43,7 @@ private:
     std::string generate_unique_name(const Scene& scene, const std::string& prefix) const;
     std::string generate_unique_copy_name(const Scene& scene, const std::string& base_name) const;
     void clear_selection(SceneNode* node);
-    void clear_descendant_selection(SceneNode* node);
     void collect_selected_roots(Group& group, std::vector<SceneNode*>& roots, bool ancestor_selected = false) const;
-    void collect_selected_root_parents(Group& root, const std::vector<SceneNode*>& selected_roots, std::vector<Group*>& parents) const;
     ClipboardNode make_clipboard_node(const SceneNode& node) const;
     std::shared_ptr<SceneNode> clone_from_clipboard(Scene& scene, Group& parent, const ClipboardNode& clipboard_node);
     bool remove_node(Group& root, SceneNode* node);
@@ -51,12 +51,7 @@ private:
     void copy_selected(Scene& scene);
     void cut_selected(Scene& scene);
     void paste_selected(Scene& scene);
-    void handle_shortcuts(Scene& scene);
 
     Group* find_parent(Group& root, const SceneNode* node) const;
-    bool selection_has_same_parent(const Group& root, const SceneNode* node) const;
-    bool has_selected_ancestor(const Group& group, const SceneNode* node) const;
-    bool is_descendant_of(const Group* candidate, const SceneNode* node) const;
-    bool reorder_node(Scene& scene, SceneNode* node, Group* target_parent, size_t target_index);
     bool reorder_selected_nodes(Scene& scene, SceneNode* dragged_node, Group* target_parent, size_t target_index);
 };

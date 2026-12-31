@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=RP3D
+Comment=Model editor for voxel games
+Comment[ru]=Редактор моделей для воксельных игр
+Exec=rp3d
+Icon=rp3d
+Terminal=false
+Categories=Graphics;3DGraphics;
+StartupWMClass=rp3d

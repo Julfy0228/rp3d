@@ -1,62 +1,37 @@
 #version 330 core
-
 in vec3 vNearPoint;
 in vec3 vFarPoint;
-in mat4 vView;
-in mat4 vProjection;
-
 out vec4 FragColor;
 
-uniform vec4  uGridColorMinor;
-uniform vec4  uGridColorMajor;
+uniform mat4 uVP;
+uniform vec3 uEye;
+uniform vec4 uGridColorMinor;
+uniform vec4 uGridColorMajor;
 uniform float uCellSize;
-uniform float uFadeDistance;
 
-float gridLine(vec2 uv, float cell)
+float lines(vec2 uv)
 {
-    vec2 coord = uv / cell;
-    vec2 deriv = fwidth(coord);
-    vec2 grid  = abs(fract(coord - 0.5) - 0.5) / deriv;
-    float line = min(grid.x, grid.y);
-    return 1.0 - min(line, 1.0);
+    vec2 d = max(fwidth(uv), vec2(0.000001));
+    vec2 distancePx = abs(fract(uv - 0.5) - 0.5) / d;
+    vec2 weight = (1.0 - smoothstep(vec2(0.0), vec2(1.0), distancePx))
+                * (1.0 - smoothstep(vec2(0.08), vec2(0.25), d));
+    return max(weight.x, weight.y);
 }
 
 void main()
 {
-    float t = -vNearPoint.z / (vFarPoint.z - vNearPoint.z);
-
-    if (t < 0.0)
-        discard;
-
-    vec3 hit = vNearPoint + t * (vFarPoint - vNearPoint);
-
-    float major_cell = uCellSize * 8.0;
-    float alpha_minor = gridLine(hit.xy, uCellSize);
-    float alpha_major = gridLine(hit.xy, major_cell);
-
-    vec3 cam_pos = -vec3(vView[3]) * mat3(vView);
-    cam_pos = vec3(inverse(vView)[3]);
-    float dist = length(hit.xy - cam_pos.xy);
-    float fade = 1.0 - clamp(dist / uFadeDistance, 0.0, 1.0);
-    fade = fade * fade;
-
-    if (fade < 0.001)
-        discard;
-
-    vec4 color = mix(
-        vec4(uGridColorMinor.rgb, uGridColorMinor.a * alpha_minor),
-        vec4(uGridColorMajor.rgb, uGridColorMajor.a * alpha_major),
-        alpha_major
-    );
-
-    color.a *= fade;
-
-    if (color.a < 0.004)
-        discard;
-
-    FragColor = color;
-
-    vec4 clip_pos  = vProjection * vView * vec4(hit, 1.0);
-    float ndc_depth = clip_pos.z / clip_pos.w;
-    gl_FragDepth   = (ndc_depth + 1.0) * 0.5;
+    vec3 ray = vFarPoint - vNearPoint;
+    float z = abs(ray.z) > 0.00001 ? ray.z : 0.00001;
+    float t = -vNearPoint.z / z;
+    vec3 hit = vNearPoint + t * ray;
+    vec2 uv = hit.xy / max(uCellSize, 0.001);
+    float minor = lines(uv);
+    float major = lines(uv / 8.0);
+    if (abs(ray.z) < 0.00001 || t < 0.0 || t > 1.0) discard;
+    float fade = 1.0 - smoothstep(150.0, 920.0, distance(uEye, hit));
+    float alpha = max(minor * uGridColorMinor.a, major * uGridColorMajor.a) * fade;
+    if (alpha < 0.004) discard;
+    vec4 clip = uVP * vec4(hit, 1.0);
+    gl_FragDepth = clip.z / clip.w * 0.5 + 0.500001;
+    FragColor = vec4(mix(uGridColorMinor.rgb, uGridColorMajor.rgb, major), alpha);
 }

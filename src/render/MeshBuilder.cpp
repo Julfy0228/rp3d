@@ -76,7 +76,7 @@ namespace
         double acy = c.y - a.y;
         t_ab = (acx * cdy - acy * cdx) / denom;
         t_cd = (acx * aby - acy * abx) / denom;
-        if (t_ab <= kEpsilon || t_ab >= 1.0 - kEpsilon || t_cd <= kEpsilon || t_cd >= 1.0 - kEpsilon)
+        if (t_ab < 0 || t_ab > 1 || t_cd < 0 || t_cd > 1)
             return false;
 
         intersection = { a.x + abx * t_ab, a.y + aby * t_ab };
@@ -92,7 +92,17 @@ namespace
         std::vector<Point2d> base_points;
         base_points.reserve(contour.size());
         for (const glm::i32vec2& point : contour)
-            base_points.push_back({ static_cast<double>(point.x), static_cast<double>(point.y) });
+        {
+            Point2d p{static_cast<double>(point.x), static_cast<double>(point.y)};
+            if (base_points.empty() || !same_point(p, base_points.back()))
+                base_points.push_back(p);
+        }
+        if (same_point(base_points.front(), base_points.back()))
+            base_points.pop_back();
+        if (base_points.size() < 3)
+            return loops;
+        bool simple = true;
+        size_t intersections = 0;
 
         const size_t edge_count = base_points.size();
         std::vector<std::vector<SegmentSplitPoint>> splits(edge_count);
@@ -118,11 +128,41 @@ namespace
                 Point2d intersection;
                 if (intersect_segments(base_points[i], base_points[i_next], base_points[j], base_points[j_next], t_i, t_j, intersection))
                 {
+                    simple = false;
+                    if (++intersections > 8192) return {};
                     splits[i].push_back({ t_i, intersection });
                     splits[j].push_back({ t_j, intersection });
                 }
             }
         }
+
+        if (simple)
+        {
+            double area = signed_area(base_points);
+            if (std::abs(area) <= kEpsilon) return {};
+            if (area < 0) std::reverse(base_points.begin(), base_points.end());
+            return {std::move(base_points)};
+        }
+
+        // Test a point just inside a clockwise face against the original contour.
+        auto filled = [&](const std::vector<Point2d>& loop)
+        {
+            const auto& a = loop[0];
+            const auto& b = loop[1];
+            double dx = b.x - a.x, dy = b.y - a.y;
+            double offset = 1e-7 / std::hypot(dx, dy);
+            double x = (a.x + b.x) * .5 + dy * offset;
+            double y = (a.y + b.y) * .5 - dx * offset;
+            bool inside = false;
+            for (size_t i = 0; i < edge_count; ++i)
+            {
+                const auto& p = base_points[i];
+                const auto& q = base_points[(i+1) % edge_count];
+                if ((p.y > y) != (q.y > y) && x < (q.x-p.x)*(y-p.y)/(q.y-p.y)+p.x)
+                    inside = !inside;
+            }
+            return inside;
+        };
 
         std::vector<Point2d> graph_points;
         auto register_point = [&](const Point2d& point) -> int
@@ -206,9 +246,9 @@ namespace
                         break;
                     }
 
-                    if (best_neighbor == cycle_indices.front())
+                    if (current == start && best_neighbor == next)
                     {
-                        used_directed_edges.insert({ current, best_neighbor });
+                        cycle_indices.pop_back();
                         break;
                     }
 
@@ -234,23 +274,20 @@ namespace
                         loop.push_back(graph_points[index]);
                 }
 
-                if (loop.size() >= 3 && std::abs(signed_area(loop)) > kEpsilon)
-                    loops.push_back(loop);
+                // The walk keeps the face on the right. Reject the unbounded face.
+                if (loop.size() >= 3 && signed_area(loop) < -kEpsilon && filled(loop))
+                {
+                    std::reverse(loop.begin(), loop.end());
+                    loops.push_back(std::move(loop));
+                }
             }
-        }
-
-        if (loops.empty())
-        {
-            std::vector<Point2d> fallback = base_points;
-            if (std::abs(signed_area(fallback)) > kEpsilon)
-                loops.push_back(fallback);
         }
 
         return loops;
     }
 
     void append_triangle(
-        std::vector<Renderer::MeshVertex>& vertices,
+        std::vector<render::MeshVertex>& vertices,
         std::vector<unsigned int>& indices,
         const glm::vec3& a,
         const glm::vec3& b,
@@ -259,7 +296,10 @@ namespace
         glm::vec3 local_a = a;
         glm::vec3 local_b = b;
         glm::vec3 local_c = c;
-        glm::vec3 normal = glm::normalize(glm::cross(local_b - local_a, local_c - local_a));
+        glm::vec3 normal = glm::cross(local_b - local_a, local_c - local_a);
+        const float length = glm::length(normal);
+        if (!std::isfinite(length) || length < 1e-8f) return;
+        normal /= length;
         unsigned int base = static_cast<unsigned int>(vertices.size());
         vertices.push_back({ local_a, normal });
         vertices.push_back({ local_b, normal });
@@ -317,11 +357,14 @@ glm::vec3 render::compute_item_pivot(const Item& item)
 
 bool render::build_item_mesh(
     const Item& item,
-    std::vector<Renderer::MeshVertex>& vertices,
+    std::vector<render::MeshVertex>& vertices,
     std::vector<unsigned int>& indices,
     glm::vec3& pivot)
 {
-    if (item.vertices.size() < 3)
+    vertices.clear();
+    indices.clear();
+    pivot = {};
+    if (item.vertices.size() < 3 || item.vertices.size() > kMaxContourPoints)
         return false;
 
     const int height = std::max(0, item.thickness);
@@ -343,6 +386,7 @@ bool render::build_item_mesh(
 
         std::vector<uint32_t> cap_indices = mapbox::earcut<uint32_t>(polygon);
 
+        if (cap_indices.size() < 3) continue;
         for (size_t i = 0; i + 2 < cap_indices.size(); i += 3)
         {
             const Point2d& a2 = loop[cap_indices[i]];
@@ -386,7 +430,7 @@ bool render::build_item_mesh(
         }
     }
 
-    for (Renderer::MeshVertex& vertex : vertices)
+    for (render::MeshVertex& vertex : vertices)
         vertex.position -= pivot;
 
     return !vertices.empty();

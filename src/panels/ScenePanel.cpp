@@ -1,9 +1,10 @@
-﻿#include "ScenePanel.h"
+#include "ScenePanel.h"
 #include "render/Renderer.h"
 #include "render/SceneRenderData.h"
 #include "Widgets.h"
 #include "UndoManager.h"
-#include "Utils.h"
+#include "SceneEdit.h"
+#include "Colors.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,26 +21,25 @@ namespace
     constexpr float CAMERA_ZOOM_MIN = 10.0f;
     constexpr float CAMERA_ZOOM_MAX = 500.0f;
     constexpr float CAMERA_ROTATION_SENSITIVITY = 0.005f;
-    constexpr float CAMERA_PAN_SENSITIVITY = 0.1f;
 
     void draw_gizmo_text(
         const ImVec2& text_pos,
         ImGuizmo::MOVETYPE active_move_type,
         ImGuizmo::OPERATION operation,
-        const glm::i32vec3& prev_values,
-        const glm::i32vec3& current_values)
+        const glm::vec3& prev_values,
+        const glm::vec3& current_values)
     {
         ImDrawList* draw_list = ImGui::GetWindowDrawList();
 
-        ImU32 color_x = ImGui::GetColorU32(ImVec4(240/255.0f, 20/255.0f, 20/255.0f, 1.0f));
-        ImU32 color_y = ImGui::GetColorU32(ImVec4(20/255.0f, 240/255.0f, 20/255.0f, 1.0f));
-        ImU32 color_z = ImGui::GetColorU32(ImVec4(20/255.0f, 20/255.0f, 240/255.0f, 1.0f));
+        ImU32 color_x = ImGui::GetColorU32(Colors::Axis[0]);
+        ImU32 color_y = ImGui::GetColorU32(Colors::Axis[1]);
+        ImU32 color_z = ImGui::GetColorU32(Colors::Axis[2]);
         ImU32 color_white = ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-        
+
         ImU32 axis_colors[3] = { color_x, color_y, color_z };
 
         bool axis_active[3] = { false, false, false };
-        
+
         if (active_move_type != ImGuizmo::MT_NONE)
         {
             if (operation == ImGuizmo::TRANSLATE)
@@ -65,21 +65,21 @@ namespace
         for (int i = 0; i < 3; ++i)
         {
             char val_str[32];
-            
+
             if (operation == ImGuizmo::TRANSLATE && axis_active[i])
-                std::snprintf(val_str, sizeof(val_str), "%d" ICON_LC_CHEVRONS_RIGHT "%d", prev_values[i], current_values[i]);
+                std::snprintf(val_str, sizeof(val_str), "%.0f" ICON_LC_CHEVRONS_RIGHT "%.0f", prev_values[i], current_values[i]);
             else if (operation == ImGuizmo::ROTATE)
-                std::snprintf(val_str, sizeof(val_str), "%d" ICON_LC_CHEVRONS_RIGHT "%d", prev_values[i], current_values[i]);
+                std::snprintf(val_str, sizeof(val_str), "%.1f" ICON_LC_CHEVRONS_RIGHT "%.1f", prev_values[i], current_values[i]);
             else
-                std::snprintf(val_str, sizeof(val_str), "%d", current_values[i]);
+                std::snprintf(val_str, sizeof(val_str), "%.0f", current_values[i]);
             axis_texts.push_back(val_str);
         }
-        
+
         char full_text[256];
-        std::snprintf(full_text, sizeof(full_text), "%s  %s  %s", 
+        std::snprintf(full_text, sizeof(full_text), "%s  %s  %s",
                       axis_texts[0].c_str(), axis_texts[1].c_str(), axis_texts[2].c_str());
         ImVec2 full_size = ImGui::CalcTextSize(full_text);
-        
+
         draw_list->AddRectFilled(
             ImVec2(text_pos.x - 4.0f, text_pos.y - 2.0f),
             ImVec2(text_pos.x + full_size.x + 4.0f, text_pos.y + full_size.y + 2.0f),
@@ -89,12 +89,12 @@ namespace
         for (int i = 0; i < 3; ++i)
         {
             ImU32 val_color = color_white;
-            
+
             if (operation == ImGuizmo::TRANSLATE && axis_active[i])
                 val_color = axis_colors[i];
             else if (operation == ImGuizmo::ROTATE)
                 val_color = axis_colors[i];
-            
+
             draw_list->AddText(cursor, val_color, axis_texts[i].c_str());
             cursor.x += ImGui::CalcTextSize(axis_texts[i].c_str()).x;
 
@@ -116,15 +116,15 @@ namespace
     {
         ImDrawList* draw_list = ImGui::GetWindowDrawList();
 
-        ImU32 color_x = ImGui::GetColorU32(ImVec4(240/255.0f, 20/255.0f, 20/255.0f, 1.0f));
-        ImU32 color_y = ImGui::GetColorU32(ImVec4(20/255.0f, 240/255.0f, 20/255.0f, 1.0f));
-        ImU32 color_z = ImGui::GetColorU32(ImVec4(20/255.0f, 20/255.0f, 240/255.0f, 1.0f));
+        ImU32 color_x = ImGui::GetColorU32(Colors::Axis[0]);
+        ImU32 color_y = ImGui::GetColorU32(Colors::Axis[1]);
+        ImU32 color_z = ImGui::GetColorU32(Colors::Axis[2]);
         ImU32 color_white = ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-        
+
         ImU32 axis_colors[3] = { color_x, color_y, color_z };
 
         bool axis_active[3] = { false, false, false };
-        
+
         if (active_move_type != ImGuizmo::MT_NONE)
         {
             if (active_move_type == ImGuizmo::MT_SCALE_X) axis_active[0] = true;
@@ -135,18 +135,18 @@ namespace
 
         char full_text[256];
         ImVec2 cursor = text_pos;
-        
+
         struct AxisInfo {
             int base_val;
             int current_val;
         };
-        
+
         AxisInfo axes[3] = {
             { base_size.x, current_size.x },
             { base_size.y, current_size.y },
             { base_thickness, current_thickness }
         };
-        
+
         std::vector<std::string> axis_texts;
         for (int i = 0; i < 3; ++i)
         {
@@ -157,11 +157,11 @@ namespace
                 std::snprintf(size_str, sizeof(size_str), "%d", axes[i].current_val);
             axis_texts.push_back(size_str);
         }
-        
-        std::snprintf(full_text, sizeof(full_text), "%s  %s  %s", 
+
+        std::snprintf(full_text, sizeof(full_text), "%s  %s  %s",
                       axis_texts[0].c_str(), axis_texts[1].c_str(), axis_texts[2].c_str());
         ImVec2 full_size = ImGui::CalcTextSize(full_text);
-        
+
         draw_list->AddRectFilled(
             ImVec2(text_pos.x - 4.0f, text_pos.y - 2.0f),
             ImVec2(text_pos.x + full_size.x + 4.0f, text_pos.y + full_size.y + 2.0f),
@@ -191,7 +191,7 @@ namespace
     {
         for (auto& child : group.children)
         {
-            if (!child) continue;
+            if (!child || !child->visible) continue;
 
             if (child->selected)
             {
@@ -223,6 +223,16 @@ bool ScenePanel::init()
     if (!renderer)
         renderer = std::make_unique<Renderer>();
 
+    auto& style = ImGuizmo::GetStyle();
+    style.RotationLineThickness = 3.f;
+    ImGuizmo::SetGizmoSizeClipSpace(.12f);
+    for (int i=0; i<3; ++i)
+    {
+        style.Colors[ImGuizmo::DIRECTION_X+i] = Colors::Axis[i];
+        auto& plane = style.Colors[ImGuizmo::PLANE_X+i];
+        plane = Colors::Axis[i];
+        plane.w = .38f;
+    }
     return renderer->init();
 }
 
@@ -235,22 +245,32 @@ void ScenePanel::shutdown()
     renderer.reset();
 }
 
-void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
+void ScenePanel::handle_shortcuts()
 {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::Begin(ICON_LC_GLOBE " Scene###ScenePanel");
-    ImGui::PopStyleVar();
-
+    if (ImGui::GetIO().KeyCtrl) return;
     if (ImGui::IsKeyPressed(ImGuiKey_G)) gizmo_operation = ImGuizmo::TRANSLATE;
     if (ImGui::IsKeyPressed(ImGuiKey_R)) gizmo_operation = ImGuizmo::ROTATE;
     if (ImGui::IsKeyPressed(ImGuiKey_S)) gizmo_operation = ImGuizmo::SCALE;
+}
+
+void ScenePanel::draw(Scene& scene, UndoManager* undo_manager, bool suppress_drag)
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    bool visible = ImGui::Begin(ICON_LC_GLOBE " Scene###ScenePanel");
+    ImGui::PopStyleVar();
+    if (!visible) { ImGui::End(); return; }
 
     ImVec2 viewport_size = ImGui::GetContentRegionAvail();
     int viewport_width  = std::max(1, static_cast<int>(viewport_size.x));
     int viewport_height = std::max(1, static_cast<int>(viewport_size.y));
 
     if (renderer)
-        renderer->render(scene, viewport_width, viewport_height);
+    {
+        const auto scale = ImGui::GetWindowViewport()->FramebufferScale;
+        renderer->pixel_scale = std::max(1.f, scale.x);
+        renderer->render(scene, std::max(1, int(viewport_width*scale.x)),
+                         std::max(1, int(viewport_height*scale.y)));
+    }
 
     if (renderer && renderer->get_texture_id() != 0)
     {
@@ -304,11 +324,14 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
         SceneNode* selected_node = nullptr;
         glm::mat4 parent_transform(1.0f);
         int selected_count = 0;
-        find_selected_with_parent_transform(scene.root, glm::mat4(1.0f), selected_node, parent_transform, selected_count);
+        if (!find_selected_with_parent_transform(scene.root, glm::mat4(1.0f), selected_node, parent_transform, selected_count))
+            selected_node = nullptr;
+        if (selected_node && selected_node->is_group() && gizmo_operation == ImGuizmo::SCALE)
+            selected_node = nullptr;
 
         bool gizmo_used_this_frame = false;
 
-        if (selected_node)
+        if (selected_node && !suppress_drag)
         {
             ImGuizmo::SetOrthographic(false);
             ImGuizmo::SetDrawlist();
@@ -325,13 +348,13 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
             }
 
             float snap_translate[3] = { 1.0f, 1.0f, 1.0f };
-            float snap_rotate[3]    = { 1.0f, 1.0f, 1.0f };
+            float snap_rotate[3] = { rotation_step, rotation_step, rotation_step };
             const float* snap_values = nullptr;
             if (gizmo_operation == ImGuizmo::TRANSLATE) snap_values = snap_translate;
-            else if (gizmo_operation == ImGuizmo::ROTATE) snap_values = snap_rotate;
+            else if (gizmo_operation == ImGuizmo::ROTATE && rotation_step > 0) snap_values = snap_rotate;
 
             ImGuizmo::MODE gizmo_mode = (gizmo_operation == ImGuizmo::SCALE) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
-            
+
             ImGuizmo::Manipulate(
                 glm::value_ptr(view), glm::value_ptr(projection),
                 gizmo_operation, gizmo_mode, glm::value_ptr(gizmo_active_matrix),
@@ -345,9 +368,7 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
                         undo_manager->capture_snapshot(scene);
 
                     gizmo_base_position = selected_node->position;
-                    gizmo_base_rotation = selected_node->rotation;
-                    gizmo_prev_position = selected_node->position;
-                    gizmo_prev_rotation = selected_node->rotation;
+                    gizmo_base_rotation = edit::degrees_near(selected_node->rotation, glm::vec3(0.f));
                     gizmo_active_axis_type = ImGuizmo::GetActiveMoveType();
 
                     if (selected_node->is_item())
@@ -356,97 +377,42 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
                         gizmo_scale_base_thickness = item_for_snapshot->thickness;
                         gizmo_scale_base_vertices  = item_for_snapshot->vertices;
 
-                        if (!gizmo_scale_base_vertices.empty())
-                        {
-                            glm::i32vec2 min_v = gizmo_scale_base_vertices[0];
-                            glm::i32vec2 max_v = gizmo_scale_base_vertices[0];
-                            for (const auto& v : gizmo_scale_base_vertices)
-                            {
-                                min_v.x = std::min(min_v.x, v.x);
-                                min_v.y = std::min(min_v.y, v.y);
-                                max_v.x = std::max(max_v.x, v.x);
-                                max_v.y = std::max(max_v.y, v.y);
-                            }
-                            gizmo_scale_base_size = glm::i32vec2(
-                                std::max(1, max_v.x - min_v.x),
-                                std::max(1, max_v.y - min_v.y)
-                            );
-                        }
-                        else
-                        {
-                            gizmo_scale_base_size = glm::i32vec2(1, 1);
-                        }
+                        gizmo_scale_base_size = edit::contour_size(gizmo_scale_base_vertices);
                     }
                 }
 
-                glm::mat4 local_matrix = glm::inverse(parent_transform) * gizmo_active_matrix;
-                float t[3], r[3], s[3];
-                ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(local_matrix), t, r, s);
+                if (gizmo_operation == ImGuizmo::TRANSLATE)
+                    edit::translate_from_world(*selected_node, parent_transform, gizmo_active_matrix);
+                else if (gizmo_operation == ImGuizmo::ROTATE)
+                    edit::rotate_from_world(*selected_node, parent_transform, gizmo_active_matrix);
 
-                glm::i32vec3 new_position = glm::i32vec3(
-                    static_cast<int>(std::lround(t[0])),
-                    static_cast<int>(std::lround(t[1])),
-                    static_cast<int>(std::lround(t[2])));
-                glm::i32vec3 new_rotation = glm::i32vec3(
-                    static_cast<int>(std::lround(r[0])),
-                    static_cast<int>(std::lround(r[1])),
-                    static_cast<int>(std::lround(r[2])));
-
-                selected_node->position = new_position;
-                selected_node->rotation = new_rotation;
-
-                if (std::optional<glm::vec2> center_pos = renderer->get_selection_center_screen_position())
+                glm::i32vec2 size = gizmo_scale_base_size;
+                if (gizmo_operation == ImGuizmo::SCALE && selected_node->is_item())
                 {
-                    ImVec2 text_pos(image_min.x + center_pos->x + 16.0f, image_min.y + center_pos->y - 28.0f);
-
+                    glm::vec3 s;
+                    for (int i=0; i<3; ++i) s[i]=glm::length(glm::vec3(gizmo_active_matrix[i]));
+                    auto& item = static_cast<Item&>(*selected_node);
+                    item.thickness = std::clamp(int(std::lround(gizmo_scale_base_thickness*s[2])),
+                                                gizmo_scale_base_thickness == 0 ? 0 : 1, 10000000);
+                    for (int axis = 0; axis < 2; ++axis)
+                        size[axis] = std::clamp(int(std::lround(gizmo_scale_base_size[axis]*s[axis])), 1, 10000000);
+                    item.vertices = gizmo_scale_base_vertices;
+                    edit::rescale(item.vertices, gizmo_scale_base_size, size);
+                }
+                glm::vec4 clip = projection * view * gizmo_active_matrix[3];
+                if (clip.w > 0)
+                {
+                    ImVec2 pos(image_min.x + (.5f + .5f*clip.x/clip.w)*viewport_width + 16,
+                               image_min.y + (.5f - .5f*clip.y/clip.w)*viewport_height - 28);
                     if (gizmo_operation == ImGuizmo::TRANSLATE)
-                        draw_gizmo_text(text_pos, gizmo_active_axis_type, gizmo_operation, gizmo_base_position,
-                                      new_position);
+                        draw_gizmo_text(pos, gizmo_active_axis_type, gizmo_operation, glm::vec3(gizmo_base_position), glm::vec3(selected_node->position));
                     else if (gizmo_operation == ImGuizmo::ROTATE)
-                        draw_gizmo_text(text_pos, gizmo_active_axis_type, gizmo_operation, gizmo_base_rotation,
-                                      new_rotation);
-                    else if (gizmo_operation == ImGuizmo::SCALE)
-                    {
-                        if (selected_node->is_item())
-                        {
-                            Item* item = static_cast<Item*>(selected_node);
-                            item->thickness = std::max(1, static_cast<int>(std::lround(gizmo_scale_base_thickness * s[2])));
-
-                            glm::i32vec2 current_size = gizmo_scale_base_size;
-                            if (!gizmo_scale_base_vertices.empty())
-                            {
-                                glm::i32vec2 new_size(
-                                    std::max(1, static_cast<int>(std::lround(gizmo_scale_base_size.x * s[0]))),
-                                    std::max(1, static_cast<int>(std::lround(gizmo_scale_base_size.y * s[1]))));
-
-                                item->vertices = gizmo_scale_base_vertices;
-                                if (new_size != gizmo_scale_base_size)
-                                    RescaleVertices(item->vertices, gizmo_scale_base_size, new_size);
-                                current_size = new_size;
-                            }
-
-                            draw_scale_text(text_pos, gizmo_active_axis_type, gizmo_scale_base_size, gizmo_scale_base_thickness,
-                                          current_size, item->thickness);
-                        }
-                    }
+                        draw_gizmo_text(pos, gizmo_active_axis_type, gizmo_operation, gizmo_base_rotation,
+                                        edit::degrees_near(selected_node->rotation, gizmo_base_rotation));
+                    else if (selected_node->is_item())
+                        draw_scale_text(pos, gizmo_active_axis_type, gizmo_scale_base_size, gizmo_scale_base_thickness,
+                                        size, static_cast<Item*>(selected_node)->thickness);
                 }
-                else if (gizmo_operation == ImGuizmo::SCALE && selected_node->is_item())
-                {
-                    Item* item = static_cast<Item*>(selected_node);
-                    item->thickness = std::max(1, static_cast<int>(std::lround(gizmo_scale_base_thickness * s[2])));
-
-                    if (!gizmo_scale_base_vertices.empty())
-                    {
-                        glm::i32vec2 new_size(
-                            std::max(1, static_cast<int>(std::lround(gizmo_scale_base_size.x * s[0]))),
-                            std::max(1, static_cast<int>(std::lround(gizmo_scale_base_size.y * s[1]))));
-
-                        item->vertices = gizmo_scale_base_vertices;
-                        if (new_size != gizmo_scale_base_size)
-                            RescaleVertices(item->vertices, gizmo_scale_base_size, new_size);
-                    }
-                }
-                
                 gizmo_used_this_frame = true;
             }
         }
@@ -454,19 +420,19 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
         if (!gizmo_used_this_frame)
             gizmo_scale_base_vertices.clear();
 
-        const bool gizmo_blocking_input = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
-        
+        const bool gizmo_blocking_input = suppress_drag || (selected_node && (ImGuizmo::IsOver() || ImGuizmo::IsUsing()));
+
         if (is_hovered && !gizmo_blocking_input && !mouse_over_toolbar && ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f))
         {
             ImVec2 delta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
-            
+
             Camera& camera = renderer->get_camera();
             camera.yaw -= delta.x * CAMERA_ROTATION_SENSITIVITY;
             camera.pitch += delta.y * CAMERA_ROTATION_SENSITIVITY;
-            
+
             const float pi_2 = glm::pi<float>() / 2.0f;
             camera.pitch = std::clamp(camera.pitch, -pi_2 + 0.1f, pi_2 - 0.1f);
-            
+
             ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
         }
 
@@ -488,23 +454,17 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
                 right /= len_right;
             glm::vec3 up = glm::cross(right, forward);
 
-            float aspect = float(viewport_width) / float(viewport_height);
-
-            float world_width = 2.0f * camera.distance * std::tan(camera.fov * 0.5f);
-            float world_height = world_width / aspect;
-
-            float pixel_world_x = world_width / float(viewport_width);
-            float pixel_world_y = world_height / float(viewport_height);
-
-            camera.target += right * (-delta.x * pixel_world_x) + up * (delta.y * pixel_world_y);
+            const float units_per_pixel = 2.f * camera.distance *
+                std::tan(glm::radians(camera.fov)*.5f) / viewport_height;
+            camera.target += (-right * delta.x + up * delta.y) * units_per_pixel;
 
             ImGui::ResetMouseDragDelta(ImGuiMouseButton_Middle);
         }
 
-        if (is_hovered && ImGui::GetIO().MouseWheel != 0.0f)
+        if (is_hovered && !mouse_over_toolbar && ImGui::GetIO().MouseWheel != 0.0f)
         {
             Camera& camera = renderer->get_camera();
-            
+
             float zoom_speed = std::max(1.0f, camera.distance * 0.05f);
             camera.distance -= ImGui::GetIO().MouseWheel * zoom_speed;
             camera.distance = std::clamp(camera.distance, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
@@ -513,80 +473,38 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
         if (is_hovered && !gizmo_blocking_input && !mouse_over_toolbar && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             ImVec2 mouse_pos = ImGui::GetMousePos();
-            ImVec2 viewport_pos = ImGui::GetItemRectMin();
-            
+            ImVec2 viewport_pos = image_min;
+
             float pixel_x = mouse_pos.x - viewport_pos.x;
             float pixel_y = mouse_pos.y - viewport_pos.y;
-            
+
             float norm_x = pixel_x / viewport_width;
             float norm_y = pixel_y / viewport_height;
-            
+
             float ndc_x = norm_x * 2.0f - 1.0f;
             float ndc_y = -(norm_y * 2.0f - 1.0f);
-            
+
             Camera& camera = renderer->get_camera();
             glm::mat4 view = camera.get_view_matrix();
             glm::mat4 projection = camera.get_projection_matrix(float(viewport_width) / float(viewport_height));
             glm::mat4 inv_projection = glm::inverse(projection);
             glm::mat4 inv_view = glm::inverse(view);
-            
+
             glm::vec4 ray_clip(ndc_x, ndc_y, -1.0f, 1.0f);
             glm::vec4 ray_eye = inv_projection * ray_clip;
             ray_eye = glm::vec4(ray_eye.x, ray_eye.y, -1.0f, 0.0f);
-            
+
             glm::vec3 ray_world = glm::normalize(glm::vec3(inv_view * ray_eye));
             glm::vec3 ray_origin = camera.get_eye_position();
-            
+
             const Item* picked_item = renderer->pick_item(scene, ray_origin, ray_world);
             SceneNode* closest_node = picked_item ? const_cast<Item*>(picked_item) : nullptr;
-            
+
             bool ctrl_pressed = ImGui::GetIO().KeyCtrl;
-            
-            if (closest_node)
-            {
-                if (!ctrl_pressed)
-                {
-                    std::function<void(Group&)> deselect_all = [&](Group& group)
-                    {
-                        group.selected = false;
-                        for (auto& child : group.children)
-                        {
-                            if (!child) continue;
-                            if (child->is_group())
-                            {
-                                deselect_all(*static_cast<Group*>(child.get()));
-                            }
-                            else
-                            {
-                                child->selected = false;
-                            }
-                        }
-                    };
-                    deselect_all(scene.root);
-                }
-                
+
+            if (!ctrl_pressed) edit::clear_selection(scene.root);
+            if (closest_node && (!ctrl_pressed || edit::can_extend_selection(scene.root, *closest_node)))
                 closest_node->selected = !closest_node->selected;
-            }
-            else if (!ctrl_pressed)
-            {
-                std::function<void(Group&)> deselect_all = [&](Group& group)
-                {
-                    group.selected = false;
-                    for (auto& child : group.children)
-                    {
-                        if (!child) continue;
-                        if (child->is_group())
-                        {
-                            deselect_all(*static_cast<Group*>(child.get()));
-                        }
-                        else
-                        {
-                            child->selected = false;
-                        }
-                    }
-                };
-                deselect_all(scene.root);
-            }
         }
     }
     else
@@ -595,4 +513,38 @@ void ScenePanel::draw(Scene& scene, UndoManager* undo_manager)
     }
 
     ImGui::End();
+}
+
+void ScenePanel::draw_view_menu()
+{
+    if (!renderer) return;
+    ImGui::MenuItem("Ground grid", nullptr, &renderer->grid_visible);
+    if (ImGui::BeginMenu("Grid spacing"))
+    {
+        for (int n : {1, 2, 4, 8, 16, 32})
+            if (ImGui::MenuItem(std::to_string(n).c_str(), nullptr, renderer->grid_cell_size == n))
+                renderer->grid_cell_size = float(n);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Rotation snap"))
+    {
+        for (int step : {0, 1, 5, 15, 45, 90})
+        {
+            const std::string label = step ? std::to_string(step) + u8"°" : "Off";
+            if (ImGui::MenuItem(label.c_str(), nullptr, rotation_step == step))
+                rotation_step = float(step);
+        }
+        ImGui::EndMenu();
+    }
+    bool aa = renderer->requested_samples == 4;
+    if (ImGui::MenuItem("MSAA 4x", nullptr, &aa)) renderer->requested_samples = aa ? 4 : 1;
+    if (aa && renderer->sample_count() < 4) ImGui::TextDisabled("GPU fallback: 1x");
+    if (ImGui::MenuItem("Reset camera")) renderer->get_camera() = Camera{};
+}
+
+void ScenePanel::reset(bool camera)
+{
+    gizmo_was_using = false;
+    gizmo_scale_base_vertices.clear();
+    if (camera && renderer) renderer->get_camera() = Camera{};
 }

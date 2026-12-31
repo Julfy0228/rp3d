@@ -1,10 +1,18 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.20)
 project(rp3d LANGUAGES C CXX)
 
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_compile_options(/utf-8 /bigobj)
+endif()
+include(CTest)
+option(RP3D_BUILD_EDITOR "Build the desktop editor" ON)
+option(RP3D_GL_TESTS "Build OpenGL tests (requires a graphics context)" OFF)
+
 
 include(FetchContent)
 
@@ -13,10 +21,14 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/glfw/glfw.git
     GIT_TAG        3.4
 )
+set(USE_MSVC_RUNTIME_LIBRARY_DLL OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(glfw)
+if(RP3D_BUILD_EDITOR)
+    FetchContent_MakeAvailable(glfw)
+endif()
 
 FetchContent_Declare(
     glm
@@ -29,23 +41,35 @@ FetchContent_Declare(
     earcuthpp
     GIT_REPOSITORY https://github.com/mapbox/earcut.hpp.git
     GIT_TAG        v2.2.4
+    SOURCE_SUBDIR  headers_only
 )
-FetchContent_GetProperties(earcuthpp)
-if(NOT earcuthpp_POPULATED)
-    FetchContent_Populate(earcuthpp)
+FetchContent_MakeAvailable(earcuthpp)
+
+add_library(rp3d_core
+    src/render/MeshBuilder.cpp
+    src/UndoManager.cpp
+    src/Project.cpp
+    src/SceneEdit.cpp
+)
+target_include_directories(rp3d_core PUBLIC src PRIVATE ${earcuthpp_SOURCE_DIR}/include)
+target_link_libraries(rp3d_core PUBLIC glm::glm)
+if(BUILD_TESTING)
+    add_executable(core_tests tests/CoreTests.cpp)
+    target_link_libraries(core_tests PRIVATE rp3d_core)
+    add_test(NAME core COMMAND core_tests)
+endif()
+if(NOT RP3D_BUILD_EDITOR)
+    return()
 endif()
 
 set(APP_SOURCES
-    src/main.cpp
     src/EditorApp.cpp
     src/Utils.cpp
-    src/UndoManager.cpp
     src/panels/PropertiesPanel.cpp
     src/panels/ObjectsPanel.cpp
     src/panels/ScenePanel.cpp
     src/panels/StylePanel.cpp
     src/render/Renderer.cpp
-    src/render/MeshBuilder.cpp
     src/render/SceneRenderData.cpp
     src/render/Shaders.cpp
     src/Widgets.cpp
@@ -67,30 +91,48 @@ set(EXTERNAL_SOURCES
 
 find_package(OpenGL REQUIRED)
 
-add_executable(${PROJECT_NAME} ${APP_SOURCES} ${EXTERNAL_SOURCES})
+add_library(rp3d_editor STATIC ${APP_SOURCES} ${EXTERNAL_SOURCES})
+target_include_directories(rp3d_editor PUBLIC src external/glad/include external/imgui
+    external/imgui/backends external/ImGuizmo external/icons)
+target_link_libraries(rp3d_editor PUBLIC glfw rp3d_core OpenGL::GL)
+if(WIN32)
+    target_link_libraries(rp3d_editor PUBLIC dwmapi comctl32 comdlg32)
+endif()
 
-target_include_directories(${PROJECT_NAME} PRIVATE
-    src
-    external/glad/include
-    external/imgui
-    external/imgui/backends
-    external/ImGuizmo
-    external/icons
-    ${earcuthpp_SOURCE_DIR}/include
-)
+add_executable(rp3d src/main.cpp)
+target_link_libraries(rp3d PRIVATE rp3d_editor)
+if(WIN32)
+    enable_language(RC)
+    target_sources(rp3d PRIVATE packaging/rp3d.rc)
+    target_include_directories(rp3d PRIVATE packaging)
+    set_property(SOURCE packaging/rp3d.rc PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/rp3d.ico")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(GNUInstallDirs)
+    install(TARGETS rp3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(DIRECTORY assets examples DESTINATION ${CMAKE_INSTALL_DATADIR}/rp3d)
+    install(FILES LICENSE THIRD_PARTY.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/rp3d)
+    install(FILES packaging/rp3d.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/rp3d.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+    file(RELATIVE_PATH RP3D_DATA_DIR "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/rp3d")
+    target_compile_definitions(rp3d PRIVATE RP3D_DATA_DIR="${RP3D_DATA_DIR}")
+endif()
+if(MSVC)
+    target_link_options(rp3d PRIVATE "$<$<CONFIG:Release>:/SUBSYSTEM:WINDOWS>" "$<$<CONFIG:Release>:/ENTRY:mainCRTStartup>")
+endif()
 
-target_link_libraries(${PROJECT_NAME} PRIVATE 
-    glfw 
-    glm
-    ${OPENGL_LIBRARIES}
-)
-
-target_include_directories(${PROJECT_NAME} PRIVATE 
-    ${OPENGL_INCLUDE_DIR}
-)
-
-add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+add_custom_target(rp3d_assets ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-    "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
-)
+    "$<TARGET_FILE_DIR:rp3d>/assets"
+    VERBATIM)
+add_dependencies(rp3d rp3d_assets)
+
+if(BUILD_TESTING AND RP3D_GL_TESTS)
+    add_executable(renderer_tests tests/RendererTests.cpp)
+    add_executable(editor_tests tests/EditorTests.cpp)
+    foreach(test_name IN ITEMS renderer editor)
+        target_link_libraries(${test_name}_tests PRIVATE rp3d_editor)
+        add_test(NAME ${test_name} COMMAND ${test_name}_tests)
+        set_tests_properties(${test_name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    endforeach()
+endif()

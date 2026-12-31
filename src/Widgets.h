@@ -8,13 +8,18 @@
 
 namespace Widgets
 {
-    void DrawCenterMarker(ImDrawList* draw_list, ImVec2 center_pos, float circle_radius = 4.0f, float cross_length = 8.0f);
+    struct ContourView
+    {
+        glm::vec2 center{4,4};
+        float zoom = 0;
+        int dragged = -1;
+        glm::i32vec2 target{1,1};
+        std::vector<glm::i32vec2> original;
+        std::vector<glm::i32vec2> previous;
+        void end_gesture() { dragged = -1; original.clear(); }
+    };
 
-    bool ContourEdit(
-        const char* label,
-        std::vector<glm::i32vec2>& vertices,
-        const std::function<void()>& on_edit_begin = {},
-        const std::function<void()>& on_edit_end = {});
+    void ContourEdit(ContourView& view, std::vector<glm::i32vec2>& points, const std::function<void()>& before_change);
 
     struct SceneTreeNodeFlags
     {

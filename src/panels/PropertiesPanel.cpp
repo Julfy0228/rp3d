@@ -1,5 +1,6 @@
 #include "PropertiesPanel.h"
 #include "Widgets.h"
+#include "SceneEdit.h"
 
 #include "../UndoManager.h"
 
@@ -9,6 +10,35 @@
 #include <Colors.h>
 
 #include <algorithm>
+
+namespace
+{
+template<class T>
+bool drag_axes(const char* label, glm::vec<3,T>& values, ImGuiDataType type,
+               float speed, T limit, const char* format)
+{
+    bool changed = false;
+    const T low = -limit;
+    ImGui::PushID(label);
+    ImGui::BeginGroup();
+    ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
+    for (int i=0; i<3; ++i)
+    {
+        if (i) ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::PushID(i);
+        ImGui::SetNextItemColorMarker(ImGui::GetColorU32(Colors::Axis[i]));
+        changed |= ImGui::DragScalar("##axis", type, &values[i], speed, &low, &limit, format,
+                                     ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopID();
+        ImGui::PopItemWidth();
+    }
+    ImGui::SameLine();
+    ImGui::TextUnformatted(label);
+    ImGui::EndGroup();
+    ImGui::PopID();
+    return changed;
+}
+}
 
 void PropertiesPanel::collect_selected_roots(SceneNode* node, std::vector<SceneNode*>& selected_nodes, bool ancestor_selected)
 {
@@ -43,90 +73,70 @@ glm::i32vec3 PropertiesPanel::compute_selection_center(const std::vector<SceneNo
         static_cast<int>(average.z >= 0.0f ? average.z + 0.5f : average.z - 0.5f));
 }
 
-void PropertiesPanel::capture_undo_once(Scene& scene, UndoManager* undo_manager, bool& snapshot_captured) const
+void PropertiesPanel::draw(Scene& scene, UndoManager* history)
 {
-    if (!snapshot_captured && undo_manager)
+    if (!ImGui::Begin(ICON_LC_TABLE_PROPERTIES " Properties###PropertiesPanel"))
     {
-        undo_manager->capture_snapshot(scene);
-        snapshot_captured = true;
+        ImGui::End();
+        return;
     }
-}
-
-void PropertiesPanel::draw(Scene& scene, UndoManager* undo_manager)
-{
-    ImGui::Begin(ICON_LC_TABLE_PROPERTIES "Properties###PropertiesPanel");
-
-    std::vector<SceneNode*> selected_nodes;
+    std::vector<SceneNode*> nodes;
     for (auto& child : scene.root.children)
-        collect_selected_roots(child.get(), selected_nodes, false);
+        collect_selected_roots(child.get(), nodes, false);
 
-    if (selected_nodes.size() == 1)
+    const int id = nodes.size()==1 ? nodes.front()->id : -1;
+    if (active_id != id)
     {
-        SceneNode* node = selected_nodes.front();
-        bool transform_snapshot_captured = false;
-        bool contour_snapshot_captured = false;
-
-        ImGui::Text(ICON_LC_SCAN "Transform");
-        ImGui::DragInt3(ICON_LC_MOVE_3D "Position", &node->position.x, 0.1f, 0, 0, "%d", ImGuiSliderFlags_ColorMarkers);
-        if (ImGui::IsItemActivated())
-            capture_undo_once(scene, undo_manager, transform_snapshot_captured);
-
-        if (ImGui::DragInt3(ICON_LC_ROTATE_3D "Rotation", &node->rotation.x, (1.0F), 0, 0, "%d", ImGuiSliderFlags_ColorMarkers))
+        if (active_id>=0) views[active_id].end_gesture();
+        active_id=id;
+        rotation_degrees=glm::vec3(0.f);
+    }
+    auto before = [&]() { if (history) history->begin_edit(scene); };
+    if (nodes.empty()) ImGui::TextDisabled("Select a detail or group");
+    else
+    {
+        ImGui::PushID(id);
+        if (nodes.size()>1) ImGui::Text("%d selected",int(nodes.size()));
+        ImGui::SeparatorText(ICON_LC_SCAN " Transform");
+        auto center = compute_selection_center(nodes);
+        auto position = center;
+        if (drag_axes("Position", position, ImGuiDataType_S32, .1f, 10000000, "%d"))
         {
-            for (int i = 0; i < 3; ++i)
-                node->rotation[i] = (node->rotation[i] % 360 + 360) % 360;
+            before();
+            for (auto* node : nodes)
+                node->position=glm::clamp(node->position+(position-center),glm::ivec3(-10000000),glm::ivec3(10000000));
         }
-        if (ImGui::IsItemActivated())
-            capture_undo_once(scene, undo_manager, transform_snapshot_captured);
-
-        if (!node->is_group())
+        if (nodes.size()==1)
         {
-            Item* item = static_cast<Item*>(node);
-
-            ImGui::SetNextItemColorMarker(IM_COL32(20,20,240,255));
-            if (ImGui::DragInt(ICON_LC_SCALING "Thickness", &item->thickness, 0.1f))
+            auto& node=*nodes[0];
+            rotation_degrees=edit::degrees_near(node.rotation,rotation_degrees);
+            if (drag_axes("Rotation", rotation_degrees, ImGuiDataType_Float, .5f, 36000.f, "%.1f"))
             {
-                if (item->thickness < 0) item->thickness = 0;
+                before();
+                node.rotation=edit::from_degrees(rotation_degrees);
             }
-            if (ImGui::IsItemActivated())
-                capture_undo_once(scene, undo_manager, transform_snapshot_captured);
-            
-            ImGui::Spacing();
-            Widgets::ContourEdit(
-                ICON_LC_VECTOR_SQUARE "Contour",
-                item->vertices,
-                [&]() { capture_undo_once(scene, undo_manager, contour_snapshot_captured); },
-                [&]() { contour_snapshot_captured = false; });
-
-            ImGui::Spacing();
-            ImGui::Text(ICON_LC_PIPETTE "Color");
-            glm::vec4 color_float = glm::vec4(item->color) / 255.0f;
-            if (ImGui::ColorEdit4("##Color", &color_float.x, ImGuiColorEditFlags_Uint8))
-                item->color = glm::u8vec4(color_float * 255.0f + 0.5f);
-            if (ImGui::IsItemActivated())
-                capture_undo_once(scene, undo_manager, transform_snapshot_captured);
+            if (node.is_item())
+            {
+                auto& item=static_cast<Item&>(node);
+                int thickness=item.thickness;
+                if (ImGui::DragInt("Thickness",&thickness,.1f,0,10000000,"%d",ImGuiSliderFlags_AlwaysClamp))
+                {
+                    before();
+                    item.thickness=thickness;
+                }
+                Widgets::ContourEdit(views[id],item.vertices,before);
+                ImGui::SeparatorText(ICON_LC_PIPETTE " Color");
+                glm::vec4 color=glm::vec4(item.color)/255.f;
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::ColorEdit4("##Color",&color.x,ImGuiColorEditFlags_Uint8))
+                {
+                    before();
+                    item.color=glm::u8vec4(color*255.f+.5f);
+                }
+            }
+            else ImGui::TextDisabled("Group: %d children",int(static_cast<Group&>(node).children.size()));
         }
-        else
-        {
-            ImGui::TextDisabled("Group Node (Children: %d)", (int)static_cast<Group*>(node)->children.size());
-        }
+        ImGui::PopID();
     }
-    else if (selected_nodes.size() > 1)
-    {
-        ImGui::Text("%d items selected", (int)selected_nodes.size());
-
-        glm::i32vec3 selection_center = compute_selection_center(selected_nodes);
-        glm::i32vec3 previous_center = selection_center;
-        bool transform_snapshot_captured = false;
-        if (ImGui::DragInt3(ICON_LC_MOVE_3D "Position", &selection_center.x, 0.1f, 0, 0, "%d", ImGuiSliderFlags_ColorMarkers))
-        {
-            const glm::i32vec3 delta = selection_center - previous_center;
-            for (SceneNode* node : selected_nodes)
-                node->position += delta;
-        }
-        if (ImGui::IsItemActivated())
-            capture_undo_once(scene, undo_manager, transform_snapshot_captured);
-    }
-
     ImGui::End();
 }

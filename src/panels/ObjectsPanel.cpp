@@ -1,5 +1,6 @@
 #include "ObjectsPanel.h"
 #include "Widgets.h"
+#include "SceneEdit.h"
 
 #include "../UndoManager.h"
 
@@ -74,26 +75,7 @@ std::string ObjectsPanel::generate_unique_copy_name(const Scene& scene, const st
 
 void ObjectsPanel::clear_selection(SceneNode* node)
 {
-    if (!node) return;
-    node->selected = false;
-    if (node->is_group())
-    {
-        auto* group = static_cast<Group*>(node);
-        for (auto& child : group->children)
-            clear_selection(child.get());
-    }
-}
-
-void ObjectsPanel::clear_descendant_selection(SceneNode* node)
-{
-    if (!node || !node->is_group())
-        return;
-
-    auto* group = static_cast<Group*>(node);
-    for (auto& child : group->children)
-    {
-        clear_selection(child.get());
-    }
+    if (node) edit::clear_selection(*node);
 }
 
 void ObjectsPanel::collect_selected_roots(Group& group, std::vector<SceneNode*>& roots, bool ancestor_selected) const
@@ -110,13 +92,6 @@ void ObjectsPanel::collect_selected_roots(Group& group, std::vector<SceneNode*>&
         if (child->is_group())
             collect_selected_roots(*static_cast<Group*>(child.get()), roots, ancestor_selected || child->selected);
     }
-}
-
-void ObjectsPanel::collect_selected_root_parents(Group& root, const std::vector<SceneNode*>& selected_roots, std::vector<Group*>& parents) const
-{
-    parents.reserve(selected_roots.size());
-    for (SceneNode* node : selected_roots)
-        parents.push_back(find_parent(root, node));
 }
 
 ObjectsPanel::ClipboardNode ObjectsPanel::make_clipboard_node(const SceneNode& node) const
@@ -285,15 +260,10 @@ void ObjectsPanel::paste_selected(Scene& scene)
     }
 }
 
-void ObjectsPanel::handle_shortcuts(Scene& scene)
+void ObjectsPanel::handle_shortcuts(Scene& scene, UndoManager* history)
 {
-    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
-        return;
-
-    ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput)
-        return;
-
+    undo_manager = history;
+    const auto& io = ImGui::GetIO();
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
     {
         delete_selected(scene);
@@ -305,7 +275,10 @@ void ObjectsPanel::handle_shortcuts(Scene& scene)
         std::vector<SceneNode*> selected_roots;
         collect_selected_roots(scene.root, selected_roots);
         if (selected_roots.size() == 1)
+        {
             rename_node_id = selected_roots.front()->id;
+            ImGui::SetWindowFocus("###ObjectsPanel");
+        }
         return;
     }
 
@@ -330,240 +303,16 @@ void ObjectsPanel::handle_shortcuts(Scene& scene)
 
 Group* ObjectsPanel::find_parent(Group& root, const SceneNode* node) const
 {
-    for (auto& child : root.children)
-    {
-        if (!child)
-            continue;
-
-        if (child.get() == node)
-            return &root;
-
-        if (child->is_group())
-        {
-            if (Group* parent = find_parent(*static_cast<Group*>(child.get()), node))
-                return parent;
-        }
-    }
-
-    return nullptr;
+    return edit::parent_of(root, node);
 }
 
-bool ObjectsPanel::selection_has_same_parent(const Group& root, const SceneNode* node) const
+bool ObjectsPanel::reorder_selected_nodes(Scene& scene, SceneNode* dragged_node, Group* target_parent, size_t index)
 {
-    Group* node_parent = find_parent(const_cast<Group&>(root), node);
-    bool has_selection = false;
-
-    auto validate = [&](auto& self, const Group& group) -> bool {
-        for (const auto& child : group.children)
-        {
-            if (!child)
-                continue;
-
-            if (child->selected)
-            {
-                has_selection = true;
-                Group* selected_parent = find_parent(const_cast<Group&>(root), child.get());
-                if (selected_parent != node_parent)
-                    return false;
-            }
-
-            if (child->is_group() && !self(self, *static_cast<const Group*>(child.get())))
-                return false;
-        }
-
-        return true;
-    };
-
-    const bool valid = validate(validate, root);
-    return !has_selection || valid;
-}
-
-bool ObjectsPanel::has_selected_ancestor(const Group& group, const SceneNode* node) const
-{
-    for (const auto& child : group.children)
-    {
-        if (!child)
-            continue;
-
-        if (child.get() == node)
-            return false;
-
-        if (child->is_group())
-        {
-            auto* child_group = static_cast<const Group*>(child.get());
-            if (is_descendant_of(child_group, node))
-                return child->selected || has_selected_ancestor(*child_group, node);
-        }
-    }
-
-    return false;
-}
-
-bool ObjectsPanel::is_descendant_of(const Group* candidate, const SceneNode* node) const
-{
-    if (!candidate || !node) return false;
-    for (const auto& child : candidate->children)
-    {
-        if (child.get() == node) return true;
-        if (child->is_group() && is_descendant_of(static_cast<const Group*>(child.get()), node))
-            return true;
-    }
-    return false;
-}
-
-bool ObjectsPanel::reorder_node(Scene& scene, SceneNode* node, Group* target_parent, size_t target_index)
-{
-    if (!node || !target_parent) return false;
-    if (node == target_parent || (node->is_group() && is_descendant_of(static_cast<const Group*>(node), target_parent)))
-        return false;
-
-    std::shared_ptr<SceneNode> detached;
-    
-    auto extract = [&](auto& self, Group& current) -> bool {
-        for (auto it = current.children.begin(); it != current.children.end(); ++it)
-        {
-            if (it->get() == node)
-            {
-                if (&current == target_parent)
-                {
-                    size_t old_index = std::distance(current.children.begin(), it);
-                    if (old_index < target_index)
-                    {
-                        target_index--;
-                    }
-                }
-
-                detached = std::move(*it);
-                current.children.erase(it);
-                return true;
-            }
-            if ((*it)->is_group() && self(self, *static_cast<Group*>(it->get())))
-                return true;
-        }
-        return false;
-    };
-
-    if (extract(extract, scene.root) && detached)
-    {
-        if (target_index > target_parent->children.size())
-            target_index = target_parent->children.size();
-
-        target_parent->children.insert(target_parent->children.begin() + target_index, std::move(detached));
-        return true;
-    }
-
-    return false;
-}
-
-bool ObjectsPanel::reorder_selected_nodes(Scene& scene, SceneNode* dragged_node, Group* target_parent, size_t target_index)
-{
-    if (!dragged_node || !target_parent)
-        return false;
-
-    std::vector<SceneNode*> selected_roots;
-    collect_selected_roots(scene.root, selected_roots);
-    if (selected_roots.empty())
-        return false;
-
-    if (undo_manager)
-        undo_manager->capture_snapshot(scene);
-
-    const bool dragged_is_selected = std::find(selected_roots.begin(), selected_roots.end(), dragged_node) != selected_roots.end();
-    if (!dragged_is_selected)
-    {
-        const bool reordered = reorder_node(scene, dragged_node, target_parent, target_index);
-        if (!reordered && undo_manager && undo_manager->can_undo())
-            undo_manager->undo(scene);
-        return reordered;
-    }
-
-    if (std::find(selected_roots.begin(), selected_roots.end(), static_cast<SceneNode*>(target_parent)) != selected_roots.end())
-    {
-        if (undo_manager && undo_manager->can_undo())
-            undo_manager->undo(scene);
-        return false;
-    }
-
-    for (SceneNode* node : selected_roots)
-    {
-        if (node->is_group() && is_descendant_of(static_cast<const Group*>(node), target_parent))
-        {
-            if (undo_manager && undo_manager->can_undo())
-                undo_manager->undo(scene);
-            return false;
-        }
-    }
-
-    std::vector<Group*> original_parents;
-    collect_selected_root_parents(scene.root, selected_roots, original_parents);
-
-    std::vector<std::shared_ptr<SceneNode>> detached_nodes;
-    detached_nodes.reserve(selected_roots.size());
-
-    size_t adjusted_target_index = target_index;
-    for (size_t i = 0; i < selected_roots.size(); ++i)
-    {
-        Group* original_parent = original_parents[i];
-        if (original_parent != target_parent)
-            continue;
-
-        auto it = std::find_if(
-            original_parent->children.begin(),
-            original_parent->children.end(),
-            [node = selected_roots[i]](const std::shared_ptr<SceneNode>& child) {
-                return child.get() == node;
-            });
-        if (it == original_parent->children.end())
-            continue;
-
-        size_t old_index = static_cast<size_t>(std::distance(original_parent->children.begin(), it));
-        if (old_index < adjusted_target_index)
-            adjusted_target_index--;
-    }
-
-    for (SceneNode* node : selected_roots)
-    {
-        std::shared_ptr<SceneNode> detached;
-        auto extract = [&](auto& self, Group& current) -> bool {
-            for (auto it = current.children.begin(); it != current.children.end(); ++it)
-            {
-                if (!*it)
-                    continue;
-
-                if (it->get() == node)
-                {
-                    detached = std::move(*it);
-                    current.children.erase(it);
-                    return true;
-                }
-
-                if ((*it)->is_group() && self(self, *static_cast<Group*>(it->get())))
-                    return true;
-            }
-
-            return false;
-        };
-
-        if (extract(extract, scene.root) && detached)
-            detached_nodes.push_back(std::move(detached));
-    }
-
-    if (detached_nodes.empty())
-    {
-        if (undo_manager && undo_manager->can_undo())
-            undo_manager->undo(scene);
-        return false;
-    }
-
-    if (adjusted_target_index > target_parent->children.size())
-        adjusted_target_index = target_parent->children.size();
-
-    target_parent->children.insert(
-        target_parent->children.begin() + static_cast<std::ptrdiff_t>(adjusted_target_index),
-        std::make_move_iterator(detached_nodes.begin()),
-        std::make_move_iterator(detached_nodes.end()));
-
-    return true;
+    if (!dragged_node || !target_parent) return false;
+    if (undo_manager) undo_manager->capture_snapshot(scene);
+    bool changed = edit::move_nodes(scene, *dragged_node, *target_parent, index);
+    if (undo_manager) undo_manager->commit_edit(scene);
+    return changed;
 }
 
 void ObjectsPanel::draw_context_menu(Scene& scene, SceneNode* node, Group* parent, const char* popup_id)
@@ -647,13 +396,19 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 {
     if (!node) return;
 
-    ImGui::PushID(node);
+    ImGui::PushID(node->id);
 
     const bool is_group = node->is_group();
 
     ImGuiStorage* storage = ImGui::GetStateStorage();
     ImGuiID open_state_id = ImGui::GetID("##node_open_state");
     bool is_open = storage->GetBool(open_state_id, false);
+    if (!is_open && is_group && rename_node_id >= 0 && node->id != rename_node_id &&
+        edit::find(static_cast<Group&>(*node), rename_node_id))
+    {
+        is_open = true;
+        storage->SetBool(open_state_id, true);
+    }
 
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f);
     ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, 4.0f));
@@ -661,7 +416,7 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
     {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("SCENE_NODE"))
         {
-            SceneNode* dropped_node = *static_cast<SceneNode**>(payload->Data);
+            SceneNode* dropped_node = edit::find(scene.root, *static_cast<const int*>(payload->Data));
             drag_reorder_committed = reorder_selected_nodes(scene, dropped_node, parent, index_in_parent) || drag_reorder_committed;
         }
         ImGui::EndDragDropTarget();
@@ -676,7 +431,13 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 
     const char* icon = is_group ? (is_open ? ICON_LC_FOLDER_OPEN : ICON_LC_FOLDER) : ICON_LC_FILE;
 
-    auto res = Widgets::SceneTreeNode("##tree_node", flags, is_open, icon, node->name);
+    std::string name = node->name;
+    auto res = Widgets::SceneTreeNode("##tree_node", flags, is_open, icon, name);
+    if (name != node->name)
+    {
+        if (undo_manager) undo_manager->begin_edit(scene);
+        node->name = std::move(name);
+    }
 
     if (is_group)
     {
@@ -696,6 +457,7 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 
     if (res.visibility_toggled)
     {
+        if (undo_manager) undo_manager->capture_snapshot(scene);
         node->visible = !node->visible;
     }
 
@@ -717,10 +479,9 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
             pending_single_select_node_id = -1;
             if (!node->selected)
             {
-                if (!has_selected_ancestor(scene.root, node) && selection_has_same_parent(scene.root, node))
+                if (edit::can_extend_selection(scene.root, *node))
                 {
                     node->selected = true;
-                    clear_descendant_selection(node);
                 }
             }
             else
@@ -775,8 +536,7 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
     {
-        SceneNode* payload = node;
-        ImGui::SetDragDropPayload("SCENE_NODE", &payload, sizeof(SceneNode*));
+        ImGui::SetDragDropPayload("SCENE_NODE", &node->id, sizeof(node->id));
         ImGui::Text("%s %s", icon, node->name.c_str());
         ImGui::EndDragDropSource();
     }
@@ -785,9 +545,9 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
     {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("SCENE_NODE"))
         {
-            SceneNode* dropped_node = *static_cast<SceneNode**>(payload->Data);
+            SceneNode* dropped_node = edit::find(scene.root, *static_cast<const int*>(payload->Data));
             Group* group_node = static_cast<Group*>(node);
-            
+
             drag_reorder_committed = reorder_selected_nodes(scene, dropped_node, group_node, group_node->children.size()) || drag_reorder_committed;
             storage->SetBool(open_state_id, true);
         }
@@ -812,9 +572,18 @@ void ObjectsPanel::draw_node(Scene& scene, SceneNode* node, Group* parent, size_
 void ObjectsPanel::draw(Scene& scene, UndoManager* undo_manager_instance)
 {
     undo_manager = undo_manager_instance;
-    ImGui::Begin(ICON_LC_BOXES "Objects###ObjectsPanel");
+    ImGui::Begin(ICON_LC_BOXES " Objects###ObjectsPanel");
+    if (scene.root.children.empty())
+    {
+        if (ImGui::Button(ICON_LC_FILE_PLUS " Add cube",ImVec2(-1,0)))
+        {
+            if (undo_manager) undo_manager->capture_snapshot(scene);
+            auto item = scene.create_node<Item>();
+            item->name = "Cube0";
+            item->selected = true;
+        }
+    }
 
-    handle_shortcuts(scene);
 
     auto root_children = scene.root.children;
     for (size_t i = 0; i < root_children.size(); ++i)
@@ -840,7 +609,7 @@ void ObjectsPanel::draw(Scene& scene, UndoManager* undo_manager_instance)
     {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("SCENE_NODE"))
         {
-            SceneNode* dropped_node = *static_cast<SceneNode**>(payload->Data);
+            SceneNode* dropped_node = edit::find(scene.root, *static_cast<const int*>(payload->Data));
             drag_reorder_committed = reorder_selected_nodes(scene, dropped_node, &scene.root, scene.root.children.size()) || drag_reorder_committed;
         }
         ImGui::EndDragDropTarget();
